@@ -705,11 +705,13 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
                 let _ = window.set_focus();
             }
             // Manually forward deep links on Windows just in case the deep-link plugin drops them
             for arg in args {
-                if arg.starts_with("aeres://") {
+                if arg.to_ascii_lowercase().starts_with("aeres://") {
                     let _ = app.emit("deep-link-received", arg);
                 }
             }
@@ -721,6 +723,14 @@ pub fn run() {
             process: Mutex::new(None),
         })
         .setup(|app| {
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(e) = app.deep_link().register_all() {
+                    eprintln!("[deep-link] Failed to register URL schemes: {}", e);
+                }
+            }
+
             let handle = app.handle().clone();
             
             tauri::async_runtime::spawn(async move {

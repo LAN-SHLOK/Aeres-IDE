@@ -184,48 +184,103 @@ Aeres-IDE/
 ## Getting Started
 
 ### Prerequisites
-* **Node.js** v18+ (with npm)
-* **Python** 3.10+
-* **Rust & Cargo** (Required for Tauri desktop wrapper. Install via [rustup.rs](https://rustup.rs/))
-  * *Windows Users:* You must also install the **C++ Build Tools** via the Visual Studio Installer.
-* A **Groq API Key** (free at [console.groq.com](https://console.groq.com))
+
+Install these **before** running the setup steps (open a new terminal afterward so `PATH` updates):
+
+- **Git** — [git-scm.com/downloads](https://git-scm.com/downloads)
+- **Node.js v18+** (with npm) — [nodejs.org](https://nodejs.org/)
+- **Python 3.11–3.13** — [python.org/downloads](https://www.python.org/downloads/) (*Windows: check "Add Python to PATH"*. On 3.14+, use [uv](https://docs.astral.sh/uv/) or `py -3.12`.)
+- **Rust & Cargo** — [rustup.rs](https://rustup.rs/) (or on Windows: `winget install --id Rustlang.Rustup -e`)
+- **Tauri OS requirements** — see [Tauri v2 Prerequisites](https://v2.tauri.app/start/prerequisites/):
+  - *Windows:* **C++ Build Tools** ([download](https://visualstudio.microsoft.com/visual-cpp-build-tools/), check **"Desktop development with C++"**) and [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) (pre-installed on Windows 10/11).
+  - *macOS:* `xcode-select --install`
+  - *Linux:* WebKit/GTK dev packages for your distro
+- **API Keys:** [Groq](https://console.groq.com/keys) (required for AI) and [Clerk](https://dashboard.clerk.com/) (required for Web Portal login). Optional: [Google AI](https://aistudio.google.com/apikey), [GitHub Token](https://github.com/settings/tokens).
+
+Quick check (run in a new terminal):
+```bash
+git --version && node -v && npm -v && python --version && cargo --version && rustc --version
+```
 
 ### Setup Instructions
 
-1. **Clone the repository**
+1. **Clone the repo**
    ```bash
    git clone https://github.com/LAN-SHLOK/Aeres-IDE.git
    cd Aeres-IDE
    ```
 
-2. **Start the AI Backend**
-   ```bash
+2. **Set up the Python backend**
+   ```powershell
    cd apps/python-backend
    python -m venv venv
-   source venv/Scripts/activate  # On Windows
+   .\venv\Scripts\Activate.ps1   # PowerShell (CMD: venv\Scripts\activate.bat | Git Bash: source venv/Scripts/activate | macOS/Linux: source venv/bin/activate)
    pip install -r requirements.txt
-   
-   # Add your API Keys
-   echo "GROQ_API_KEY=your_key_here" > .env
-   
-   # Start the backend server
-   uvicorn app.server:app --reload --port 8008
+   cd ../..                      # Go back to the root Aeres-IDE folder
+   ```
+   *(If your Python is 3.14+, use `uv venv --python 3.12 --seed venv` and `uv pip install --python venv\Scripts\python.exe -r requirements.txt`. Optional: `playwright install chromium` for the background doc scraper.)*
+
+3. **Add your `.env` files** *(save as UTF-8 on Windows — avoid PowerShell `echo ... > .env`)*
+
+   - **`apps/python-backend/.env`**
+     ```env
+     GROQ_API_KEY=your_groq_key
+     IDE_DIAGRAM_ENGINE=your_groq_key   # optional, falls back to GROQ_API_KEY
+     GOOGLE_API_KEY=                    # optional
+     GITHUB_TOKEN=                      # optional
+     CLERK_JWT_ISSUER=                  # optional (leave empty for local dev bypass)
+     CLERK_SECRET_KEY=                  # optional
+     # DEBUG_SKIP_AUTH=True             # optional, skips JWT checks locally
+     # Optional overrides (have defaults): BACKEND_PORT, CHROMA_DB_PATH,
+     # EMBEDDING_CACHE, EMBEDDING_MODEL, GROQ_MODEL, GROQ_CHAT_MODEL,
+     # GROQ_FAST_MODEL, GROQ_VISION_MODEL, MAX_SCRAPE_PAGES, CHUNK_SIZE, CHUNK_OVERLAP
+     ```
+   - **`apps/web-frontend/.env.local`**
+     ```env
+     VITE_CLERK_PUBLISHABLE_KEY=pk_test_your_clerk_key
+     VITE_API_URL=http://127.0.0.1:8008
+     VITE_DOWNLOAD_BASE_URL=https://github.com/LAN-SHLOK/Aeres-IDE/releases/download/v0.1.0
+     VITE_GITHUB_REPO=LAN-SHLOK/Aeres-IDE
+     ```
+   - **`apps/desktop-client/.env`** *(optional)*
+     ```env
+     VITE_CLERK_PUBLISHABLE_KEY=pk_test_your_clerk_key
+     # VITE_WEB_URL=http://localhost:5173
+     ```
+     *(Ignore `apps/desktop-client/.env.example` — it currently lists backend keys by mistake.)*
+
+4. **Create empty sidecar placeholders (first-time clone only)**
+
+   Tauri checks these gitignored paths even in dev mode:
+   ```powershell
+   # Windows (PowerShell, from repo root)
+   New-Item -ItemType Directory -Force "apps/desktop-client/src-tauri/bin","apps/desktop-client/src-tauri/resources/backend" | Out-Null
+   New-Item -ItemType File -Force "apps/desktop-client/src-tauri/bin/backend-x86_64-pc-windows-msvc.exe","apps/desktop-client/src-tauri/resources/backend/.gitkeep" | Out-Null
+   ```
+   ```bash
+   # macOS / Linux (from repo root)
+   mkdir -p apps/desktop-client/src-tauri/bin apps/desktop-client/src-tauri/resources/backend
+   touch apps/desktop-client/src-tauri/bin/backend-$(rustc -vV | sed -n 's/host: //p') apps/desktop-client/src-tauri/resources/backend/.gitkeep
    ```
 
-3. **Set up the Web Portal (Clerk Auth)**
+5. **Install packages and start everything (from the root `Aeres-IDE/` folder)**
    ```bash
-   cd apps/web-frontend
-   
-   # Add your Clerk Publishable Key
-   echo "VITE_CLERK_PUBLISHABLE_KEY=your_pk_test_key_here" > .env.local
-   ```
-
-4. **Start the Entire Environment**
-   ```bash
-   # From the root of the repository
    npm install
    npm run dev:all
    ```
+   This starts the **backend** (`http://127.0.0.1:8008`), **web portal**, and **desktop app** together. You can also run them separately with `npm run dev:backend`, `npm run dev:web`, or `npm run dev:desktop`.
+
+   *(To check only the frontend without Rust, run `npm run build:web` and `npm run build:ui --workspace=aeres-desktop-client`.)*
+
+### Quick Troubleshooting
+
+- **`cargo metadata ... program not found`** → Install Rust from [rustup.rs](https://rustup.rs/) and **open a new terminal**.
+- **`linker link.exe not found` (Windows)** → Install [C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **"Desktop development with C++"**.
+- **`npm run dev:all` fails with script not found** → Make sure you are in the root `Aeres-IDE/` folder (`cd ../..`).
+- **Missing `bin\backend-...` or `resources/backend/**/*`** → Run step 4 above (or `.\build_aeres.ps1` for a real build).
+- **Port `8008` already in use** → Stop any manually started backend before running `npm run dev:all`.
+- **`vscode-ripgrep` HTTP 403 during `npm install`** → Run `npm install --ignore-scripts`, download `ripgrep-v13.0.0-4-x86_64-pc-windows-msvc.zip` from [microsoft/ripgrep-prebuilt](https://github.com/microsoft/ripgrep-prebuilt/releases/download/v13.0.0-4/ripgrep-v13.0.0-4-x86_64-pc-windows-msvc.zip) into `$env:TEMP\vscode-ripgrep-cache-1.13.2\`, then run `node node_modules\vscode-ripgrep\lib\postinstall.js`, `node node_modules\esbuild\install.js`, `node node_modules\electron\install.js`, and `node scripts\prebuild.js` + `node scripts\post-install.js` inside `node_modules\node-pty`.
+- **Login "Open Aeres IDE" button does nothing** → Both the **downloaded installer** (new builds) and **running locally** (`npm run dev:all`) now register the `aeres://` link automatically when the app starts — no manual setup needed. Only the older `v0.1.0` installer had a config bug that broke it.
 
 ---
 
@@ -278,92 +333,6 @@ Understanding project structure is no longer just reading folders:
 
 ### 7. Standalone Desktop Experience
 * Despite heavy AI and Python backend requirements, Aeres compiles down to a single, easily distributable `.exe` via Tauri and PyInstaller. No Docker containers, no complex setup scripts for end-users—just download, click, and code.
-
----
-
-## Project Structure
-
-```text
-Aeres-IDE/
-├── apps/
-│   ├── desktop-client/          # Tauri + React frontend
-│   │   ├── src/
-│   │   │   ├── components/
-│   │   │   │   ├── Editor/      # Monaco editor, tabs, database viewer
-│   │   │   │   ├── Panels/      # Health dashboard, dependency radar, RAG chat, temporal lens
-│   │   │   │   ├── Sidebar/     # File tree, search, debug, testing, extensions
-│   │   │   │   ├── Overlays/    # Command palette, settings, keybindings, onboarding
-│   │   │   │   ├── Terminal/    # Terminal tabs with xterm.js
-│   │   │   │   ├── Debugger/    # DAP-based debugger UI
-│   │   │   │   └── Git/         # Git integration UI
-│   │   │   ├── store.js         # Zustand global state
-│   │   │   ├── App.jsx          # Main application shell
-│   │   │   └── utils/           # Project runner, language detection
-│   │   └── src-tauri/
-│   │       └── src/lib.rs       # Rust backend: PTY, file ops, diagnostics
-│   │
-│   ├── python-backend/          # FastAPI AI engine
-│   │   ├── app/
-│   │   │   ├── agents/          # Agentic loop, health agent, dep scanner, etc.
-│   │   │   ├── api/endpoints/   # 22 REST/WebSocket endpoint modules
-│   │   │   ├── core/            # Config, security (JWT), file watcher
-│   │   │   ├── rag_engine/      # ChromaDB vector store, Groq gateway
-│   │   │   └── scrapers/        # Documentation scraper with cron
-│   │   └── main.py              # Uvicorn entry point
-│   │
-│   └── web-frontend/            # Public web portal (auth + landing)
-│
-├── build_aeres.ps1              # One-click production build script
-└── README.md
-```
-
----
-
-## Getting Started
-
-### Prerequisites
-* **Node.js** v18+ (with npm)
-* **Python** 3.10+
-* **Rust & Cargo** (Required for Tauri desktop wrapper. Install via [rustup.rs](https://rustup.rs/))
-  * *Windows Users:* You must also install the **C++ Build Tools** via the Visual Studio Installer.
-* A **Groq API Key** (free at [console.groq.com](https://console.groq.com))
-
-### Setup Instructions
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/LAN-SHLOK/Aeres-IDE.git
-   cd Aeres-IDE
-   ```
-
-2. **Start the AI Backend**
-   ```bash
-   cd apps/python-backend
-   python -m venv venv
-   source venv/Scripts/activate  # On Windows
-   pip install -r requirements.txt
-   
-   # Add your API Keys
-   echo "GROQ_API_KEY=your_key_here" > .env
-   
-   # Start the backend server
-   uvicorn app.server:app --reload --port 8008
-   ```
-
-3. **Set up the Web Portal (Clerk Auth)**
-   ```bash
-   cd apps/web-frontend
-   
-   # Add your Clerk Publishable Key
-   echo "VITE_CLERK_PUBLISHABLE_KEY=your_pk_test_key_here" > .env.local
-   ```
-
-4. **Start the Entire Environment**
-   ```bash
-   # From the root of the repository
-   npm install
-   npm run dev:all
-   ```
 
 ---
 

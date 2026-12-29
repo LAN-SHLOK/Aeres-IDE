@@ -85,7 +85,12 @@ window.electron = {
   // Auth
   auth: {
     onDeepLink: (cb) => {
-      import('@tauri-apps/plugin-deep-link').then(({ onOpenUrl }) => {
+      import('@tauri-apps/plugin-deep-link').then(({ onOpenUrl, getCurrent }) => {
+        getCurrent().then((urls) => {
+          if (urls && urls.length) {
+            urls.forEach(url => cb(url))
+          }
+        }).catch(e => console.error('[auth.onDeepLink] getCurrent error:', e))
         onOpenUrl((urls) => {
           urls.forEach(url => cb(url))
         })

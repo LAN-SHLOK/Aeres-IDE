@@ -27,7 +27,9 @@
   },
   "plugins": {
     "deep-link": {
-      "schemes": ["aeres"]
+      "desktop": {
+        "schemes": ["aeres"]
+      }
     }
   },
   "bundle": {
