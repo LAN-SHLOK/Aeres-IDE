@@ -293,7 +293,19 @@ export const useStore = create(
       setActiveSidebarTab: (tab) => set({ activeSidebarTab: tab }),
       setActiveRightTab: (tab) => set({ activeRightTab: tab }),
       toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
-      
+
+      // Catalyst launch request: a flag (not a one-shot event) so it survives
+      // the chat panel being closed or still lazy-loading. RagChat consumes it.
+      catalystRequested: false,
+      requestCatalyst: () => set((s) => ({
+        catalystRequested: true,
+        rightPanelOpen: true,
+        activeRightTab: 'chat',
+        // These sidebar tabs take over the right panel area (see App.jsx), so fall back to files
+        activeSidebarTab: ['radar', 'sunburst', 'preview', 'api'].includes(s.activeSidebarTab) ? 'files' : s.activeSidebarTab,
+      })),
+      clearCatalystRequest: () => set({ catalystRequested: false }),
+
       zenMode: false,
       toggleZenMode: () => set((s) => ({ zenMode: !s.zenMode, rightPanelOpen: s.zenMode, activeSidebarTab: s.zenMode ? 'files' : null })),
       typewriterMode: false,

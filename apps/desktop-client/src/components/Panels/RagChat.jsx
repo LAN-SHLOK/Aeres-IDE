@@ -346,6 +346,16 @@ export default function RagChat() {
   const [catalystQuery, setCatalystQuery] = useState('')
   const [streamedCatalystAnswer, setStreamedCatalystAnswer] = useState('')
 
+  // Open the Catalyst modal when requested from elsewhere (e.g. Welcome screen).
+  // Runs on mount too, so a request made while this panel was closed isn't lost.
+  const catalystRequested = useStore((s) => s.catalystRequested)
+  const clearCatalystRequest = useStore((s) => s.clearCatalystRequest)
+  useEffect(() => {
+    if (!catalystRequested) return
+    setShowCatalystModal(true)
+    clearCatalystRequest()
+  }, [catalystRequested, clearCatalystRequest])
+
   const WORKFLOWS = [
     {
       name: 'React UI',
