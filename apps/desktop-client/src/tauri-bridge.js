@@ -78,6 +78,70 @@ async function fetchProxy(endpoint, method = 'GET', body = null, retries = 5) {
   }
 }
 
+// ── Agent edit application (write_file / edit_file / multi_edit_file) ──
+
+function resolveAgentPath(filePath, rootPath) {
+  if (!filePath) return ''
+  // Absolute: Windows drive (C:\ or C:/), UNC (\\server) or POSIX (/)
+  if (/^[a-zA-Z]:[\\/]/.test(filePath) || /^[\\/]/.test(filePath)) return filePath
+  if (!rootPath) return filePath
+  const sep = rootPath.includes('\\') ? '\\' : '/'
+  return rootPath.replace(/[\\/]+$/, '') + sep + filePath.replace(/^\.[\\/]/, '').replace(/[\\/]/g, sep)
+}
+
+// Replace `find` with `replace` only if `find` occurs exactly once, so an
+// ambiguous match can never edit the wrong spot. Uses slicing, not
+// String.replace, so `$&`/`$1` in code is inserted literally.
+function replaceExactlyOnce(content, find, replace, label) {
+  if (!find) throw new Error(`${label}: empty "find" text`)
+  const first = content.indexOf(find)
+  if (first === -1) throw new Error(`${label}: "find" text not found in file`)
+  if (content.indexOf(find, first + 1) !== -1) {
+    throw new Error(`${label}: "find" text matches more than once; include more surrounding lines`)
+  }
+  return content.slice(0, first) + replace + content.slice(first + find.length)
+}
+
+async function applyAgentEdit({ tool, args = {}, rootPath = '' }) {
+  try {
+    const path = resolveAgentPath(args.file_path, rootPath)
+    if (!path) return { success: false, error: 'No file_path provided' }
+
+    if (tool === 'write_file') {
+      const sepIdx = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
+      if (sepIdx > 0) await invoke('create_folder', { path: path.slice(0, sepIdx) })
+      await invoke('write_file', { path, data: args.content ?? '' })
+      return { success: true, path }
+    }
+
+    if (tool !== 'edit_file' && tool !== 'multi_edit_file') {
+      return { success: false, error: `Unsupported edit tool: ${tool}` }
+    }
+
+    const original = await invoke('read_file', { path })
+    // The agent reads files through Python, which turns CRLF into LF, so its
+    // find/replace text uses LF. Work in LF and restore CRLF when writing.
+    const crlf = original.includes('\r\n')
+    const toLF = (s) => String(s ?? '').replace(/\r\n/g, '\n')
+    let content = toLF(original)
+
+    const edits = tool === 'edit_file'
+      ? [{ find: args.find, replace: args.replace }]
+      : (Array.isArray(args.edits) ? args.edits : [])
+    if (!edits.length) return { success: false, error: 'No edits provided' }
+
+    // Apply every edit in memory first; write only if all succeed (no half-applied edits)
+    edits.forEach((ed, i) => {
+      content = replaceExactlyOnce(content, toLF(ed.find), toLF(ed.replace), edits.length > 1 ? `Edit ${i + 1}` : 'Edit')
+    })
+
+    await invoke('write_file', { path, data: crlf ? content.replace(/\n/g, '\r\n') : content })
+    return { success: true, path }
+  } catch (e) {
+    return { success: false, error: e?.message || String(e) }
+  }
+}
+
 window.electron = {
   isMac: _isMac,
   platform: _platform === 'windows' ? 'win32' : _platform,
@@ -546,6 +610,7 @@ window.electron = {
 
   // RAG / AI Agent
   rag: {
+    applyAgentEdit,
     agentEdit: async (opts) => await fetchProxy('/api/rag/agent-edit', 'POST', opts),
     query: async (question, context) => await fetchProxy('/api/rag/query', 'POST', { question, context }),
     onAgentStep: (cb) => {

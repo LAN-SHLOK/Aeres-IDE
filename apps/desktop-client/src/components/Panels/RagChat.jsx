@@ -915,12 +915,13 @@ export default function RagChat() {
   const handleAccept = useCallback(async () => {
     if (!pendingConfirm) return
     const e = window.electron
-    const res = await e.rag.applyAgentEdit({ tool: pendingConfirm.tool, args: pendingConfirm.args })
-    
+    const res = await e.rag.applyAgentEdit({ tool: pendingConfirm.tool, args: pendingConfirm.args, rootPath })
+
     if (res.success) {
-      appendAgentStep({ type: 'tool_result', tool: pendingConfirm.tool, result: `Applied to ${pendingConfirm.args.file_path}`, id: pendingConfirm.id, status: 'done' })
+      // res.path is the resolved absolute path (the agent may send a relative one)
+      const filePath = res.path || pendingConfirm.args.file_path
+      appendAgentStep({ type: 'tool_result', tool: pendingConfirm.tool, result: `Applied to ${filePath}`, id: pendingConfirm.id, status: 'done' })
       // Refresh the file in editor if open
-      const filePath = pendingConfirm.args.file_path
       const tab = tabs.find(t => t.path === filePath)
       if (tab && e?.fs?.readFile) {
         try {
@@ -950,7 +951,7 @@ export default function RagChat() {
       }
     }
     setPendingConfirm(null)
-  }, [pendingConfirm, tabs, backendUrl])
+  }, [pendingConfirm, tabs, backendUrl, rootPath])
 
   const handleReject = useCallback(async () => {
     if (!pendingConfirm) return
