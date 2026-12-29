@@ -13,7 +13,7 @@ export const handleGlobalKeys = async (e, callbacks) => {
     const activeTab = store.tabs.find(t => t.id === store.activeTabId)
     if (activeTab && window.electron) {
       let content = activeTab.content || ''
-      if (store.installedExtensions.includes('prettier-formatter')) {
+      if (store.installedExtensions.includes('prettier-formatter') && !store.disabledExtensions.includes('prettier-formatter')) {
         content = content
           .split('\n')
           .map(line => line.trimEnd())

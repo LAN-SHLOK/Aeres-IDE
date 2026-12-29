@@ -77,6 +77,7 @@ function LSPHealthScannerTest() {
 export default function App() {
   const authStatus = useStore((s) => s.authStatus)
   const setAuthStatus = useStore((s) => s.setAuthStatus)
+  const backendUrl = useStore((s) => s.backendUrl)
   const setBackendUrl = useStore((s) => s.setBackendUrl)
   const sidebarWidth = useStore((s) => s.sidebarWidth)
   const setSidebarWidth = useStore((s) => s.setSidebarWidth)
@@ -111,7 +112,8 @@ export default function App() {
   const [snippetsOpen, setSnippetsOpen] = useState(false)
   const [rateLimitOpen, setRateLimitOpen] = useState(false)
   const [newProjectWizardOpen, setNewProjectWizardOpen] = useState(false)
-  const [apiConfigured, setApiConfigured] = useState(true)
+  const [apiStatus, setApiStatus] = useState('checking') // 'checking' | 'missing' | 'configured' | 'error'
+  const [apiCheckAttempt, setApiCheckAttempt] = useState(0)
 
   useEffect(() => {
     // Dynamic theme migration: Default existing users (or first-time users) to 'cutie-dark'
@@ -161,52 +163,87 @@ export default function App() {
       })
     }
     if (import.meta.env.DEV) {
-      const url = `http://127.0.0.1:8008`
-      setBackendUrl(url)
-      fetch(`${url}/api/keys`)
-        .then(res => res.json())
-        .then(data => {
-          if (data && data.is_configured === false) {
-            setApiConfigured(false)
-          }
-        })
-        .catch(err => console.error("Failed to check keys:", err))
+      setBackendUrl('http://127.0.0.1:8008')
     } else {
-      // In production Tauri app, try to fetch the backend port dynamically
-      try {
-        invoke('get_backend_port').then(port => {
-          if (port) {
-            const url = `http://127.0.0.1:${port}`
-            setBackendUrl(url)
-            // Check if API keys are configured (BYOK)
-            fetch(`${url}/api/keys`)
-              .then(res => res.json())
-              .then(data => {
-                if (data && data.is_configured === false) {
-                  setApiConfigured(false)
-                }
-              })
-              .catch(err => console.error("Failed to check keys:", err))
-          }
-        }).catch(err => console.warn('Could not invoke get_backend_port:', err));
-      } catch (err) {
-        console.warn('Tauri API not available for backend port fetch', err);
+      let cancelled = false
+      const resolvePort = (retries = 20) => {
+        invoke('get_backend_port')
+          .then((port) => {
+            if (cancelled) return
+            if (port) {
+              setBackendUrl(`http://127.0.0.1:${port}`)
+            } else if (retries > 0) {
+              setTimeout(() => resolvePort(retries - 1), 1000)
+            }
+          })
+          .catch((err) => {
+            if (cancelled) return
+            if (retries > 0) {
+              setTimeout(() => resolvePort(retries - 1), 1000)
+            } else {
+              console.warn('Could not invoke get_backend_port:', err)
+            }
+          })
       }
+      resolvePort()
+      return () => { cancelled = true }
     }
   }, [setAuthStatus, setBackendUrl])
 
+  // Fail-closed API key gate: runs automatically after login.
+  // Never lets the user enter the IDE until backend confirms is_configured === true.
   useEffect(() => {
-    // Check if Groq API key is configured. If not, pop up settings.
+    if (!authStatus.authenticated) return
+    let cancelled = false
+    setApiStatus('checking')
+
+    const resolveUrl = async () => {
+      if (import.meta.env.DEV) return 'http://127.0.0.1:8008'
+      if (backendUrl) return backendUrl
+      const port = await invoke('get_backend_port')
+      if (!port) throw new Error('Backend port not assigned yet')
+      const url = `http://127.0.0.1:${port}`
+      if (!cancelled) setBackendUrl(url)
+      return url
+    }
+
+    const checkKeys = async (retries = 20) => {
+      try {
+        const url = await resolveUrl()
+        const res = await fetch(`${url}/api/keys/`)
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = await res.json()
+        if (cancelled) return
+        setApiStatus(data && data.is_configured === true ? 'configured' : 'missing')
+      } catch (err) {
+        if (cancelled) return
+        if (retries > 0) {
+          setTimeout(() => checkKeys(retries - 1), 1500)
+        } else {
+          console.error('[App] Failed to verify API keys:', err)
+          setApiStatus('error')
+        }
+      }
+    }
+
+    checkKeys()
+    return () => { cancelled = true }
+  }, [authStatus.authenticated, backendUrl, apiCheckAttempt, setBackendUrl])
+
+  useEffect(() => {
+    // Only auto-open settings after login AND API onboarding are complete.
+    if (!authStatus.authenticated || apiStatus !== 'configured') return
     const state = useStore.getState();
     const settings = state.editorSettings || {};
     const hasSeenPrompt = localStorage.getItem('aeres-api-key-prompt-seen');
     if (!settings.groqApiKey && !hasSeenPrompt) {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         setAeresSettingsOpen({ category: 'chat' });
         localStorage.setItem('aeres-api-key-prompt-seen', 'true');
-      }, 1500); // Wait a second for app to settle
+      }, 1500);
+      return () => clearTimeout(timer);
     }
-  }, [setAeresSettingsOpen])
+  }, [authStatus.authenticated, apiStatus, setAeresSettingsOpen])
 
   useEffect(() => {
     // Inject active theme class name to document element for targeted retro styles
@@ -455,6 +492,41 @@ export default function App() {
 
   if (!loaded) return <div className="flex h-screen items-center justify-center bg-slate-950 text-slate-500">Loading Aeres…</div>
   if (!authStatus.authenticated) return <div className="h-screen w-screen bg-slate-950"><AuthModal onCheckAgain={() => window.location.reload()} /></div>
+  if (apiStatus === 'checking') {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0f0f1a] text-pink-100/80 gap-3">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-pink-400 border-t-transparent" />
+        <p className="text-sm font-medium">Starting Aeres AI engine & checking API configuration…</p>
+      </div>
+    )
+  }
+  if (apiStatus === 'error') {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0f0f1a] text-center px-6 gap-4">
+        <h2 className="text-xl font-bold text-white">Could not reach the Aeres AI backend</h2>
+        <p className="text-sm text-pink-100/60 max-w-md">
+          The local AI engine did not respond yet. Please wait a moment and retry — API configuration is required before entering the IDE.
+        </p>
+        <button
+          type="button"
+          onClick={() => setApiCheckAttempt((n) => n + 1)}
+          className="rounded-xl bg-gradient-to-r from-pink-500 to-purple-500 px-6 py-3 text-sm font-semibold text-white shadow-lg hover:opacity-90"
+        >
+          Retry
+        </button>
+      </div>
+    )
+  }
+  if (apiStatus === 'missing') {
+    return (
+      <div className="h-screen w-screen bg-[#0f0f1a]">
+        <OnboardingModal
+          backendUrl={backendUrl}
+          onComplete={() => setApiStatus('configured')}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-slate-950/60 font-sans text-slate-300">
@@ -527,7 +599,7 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setSettingsOpen(false)
-                    setApiConfigured(false)
+                    setApiStatus('missing')
                   }}
                   className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
                 >
@@ -801,7 +873,6 @@ export default function App() {
       {snippetsOpen && <SnippetsModal onClose={() => setSnippetsOpen(false)} />}
       {rateLimitOpen && <RateLimitModal onClose={() => setRateLimitOpen(false)} />}
       {newProjectWizardOpen && <NewProjectWizard onClose={() => setNewProjectWizardOpen(false)} />}
-      {!apiConfigured && <OnboardingModal onComplete={() => setApiConfigured(true)} />}
     </div>
   )
 }

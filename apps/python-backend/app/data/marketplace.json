@@ -1,0 +1,42 @@
+[
+  {
+    "id": "docker",
+    "name": "Docker",
+    "desc": "Generate a Dockerfile and .dockerignore for Node.js or Python projects",
+    "author": "Aeres",
+    "popular": true,
+    "main_code": "module.exports = {\n  run: async (context, api) => {\n    const root = api.workspace.getRootPath()\n    if (!root) return api.log('Docker: open a folder first.')\n    const has = (f) => api.fs.exists(root + '/' + f)\n    const write = async (name, text) => {\n      if (await has(name)) return api.log('Docker: ' + name + ' already exists, left unchanged.')\n      await api.fs.writeFile(root + '/' + name, text)\n      api.showNotification('Docker: created ' + name)\n    }\n    if (await has('package.json')) {\n      let scripts = {}\n      try { scripts = JSON.parse(await api.fs.readFile(root + '/package.json')).scripts || {} } catch (e) {}\n      const start = scripts.start ? 'start' : 'dev'\n      const build = scripts.build ? 'RUN npm run build\\n' : ''\n      await write('Dockerfile', 'FROM node:22-alpine\\nWORKDIR /app\\nCOPY package*.json ./\\nRUN npm install\\nCOPY . .\\n' + build + 'EXPOSE 3000\\nCMD [\"npm\", \"run\", \"' + start + '\"]\\n')\n    } else if (await has('requirements.txt')) {\n      const entry = (await has('main.py')) ? 'main.py' : 'app.py'\n      await write('Dockerfile', 'FROM python:3.12-slim\\nWORKDIR /app\\nCOPY requirements.txt .\\nRUN pip install --no-cache-dir -r requirements.txt\\nCOPY . .\\nCMD [\"python\", \"' + entry + '\"]\\n')\n    } else {\n      return api.log('Docker: no package.json or requirements.txt found in this folder.')\n    }\n    await write('.dockerignore', 'node_modules\\n.git\\n.env\\n.env.*\\nvenv\\n.venv\\n__pycache__\\ndist\\nbuild\\n')\n  }\n}\n"
+  },
+  {
+    "id": "tailwindcss",
+    "name": "Tailwind CSS",
+    "desc": "Generate a Tailwind CSS v3 config for your project",
+    "author": "Aeres",
+    "popular": true,
+    "main_code": "module.exports = {\n  run: async (context, api) => {\n    const root = api.workspace.getRootPath()\n    if (!root) return api.log('Tailwind: open a folder first.')\n    for (const f of ['tailwind.config.js', 'tailwind.config.cjs', 'tailwind.config.mjs', 'tailwind.config.ts']) {\n      if (await api.fs.exists(root + '/' + f)) return api.log('Tailwind: ' + f + ' already exists, left unchanged.')\n    }\n    await api.fs.writeFile(root + '/tailwind.config.cjs', \"/** @type {import('tailwindcss').Config} */\\nmodule.exports = {\\n  content: ['./index.html', './src/**/*.{html,js,jsx,ts,tsx,vue,svelte}'],\\n  theme: { extend: {} },\\n  plugins: [],\\n}\\n\")\n    api.showNotification('Tailwind: created tailwind.config.cjs. Next, run: npm install -D tailwindcss@3 postcss autoprefixer')\n  }\n}\n"
+  },
+  {
+    "id": "vim-mode",
+    "name": "Vim Mode",
+    "desc": "Vim keybindings in the code editor",
+    "author": "Aeres",
+    "popular": true,
+    "main_code": "module.exports = {\n  run: async (context, api) => api.log(\"Vim Mode is active in the editor while this extension is enabled.\")\n}\n"
+  },
+  {
+    "id": "gitlens-elite",
+    "name": "Git Blame",
+    "desc": "Show who last changed the current line",
+    "author": "Aeres",
+    "popular": false,
+    "main_code": "module.exports = {\n  run: async (context, api) => api.log(\"Git Blame is shown beside the current line while this extension is enabled.\")\n}\n"
+  },
+  {
+    "id": "prettier-formatter",
+    "name": "Trim Whitespace",
+    "desc": "Remove trailing whitespace when you save with Ctrl+S",
+    "author": "Aeres",
+    "popular": false,
+    "main_code": "module.exports = {\n  run: async (context, api) => api.log(\"Trailing whitespace is trimmed on save.\")\n}\n"
+  }
+]

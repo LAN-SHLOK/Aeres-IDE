@@ -15,12 +15,13 @@ export default function AuthModal({ onCheckAgain }) {
   // Removed useEffect to prevent automatic redirect on load
 
   const handleOpenWebApp = async () => {
-    // Opens the web app directly in the default browser so the user can log in there
-    const webUrl = import.meta.env.VITE_WEB_URL || 'https://aeres-ide-web-frontend.vercel.app'
+    // Opens the web app auth page directly in the default browser so the user gets redirected back via aeres://
+    const baseUrl = (import.meta.env.VITE_WEB_URL || 'https://aeres-ide-web-frontend.vercel.app').replace(/\/$/, '')
+    const authUrl = `${baseUrl}/auth?source=ide`
     if (e?.fs?.openExternal) {
-      await e.fs.openExternal(webUrl)
+      await e.fs.openExternal(authUrl)
     } else {
-      window.open(webUrl, '_blank')
+      window.open(authUrl, '_blank')
     }
   }
 

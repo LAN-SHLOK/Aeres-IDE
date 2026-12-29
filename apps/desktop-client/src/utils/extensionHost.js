@@ -60,9 +60,9 @@ class ExtensionHost {
       
       const extension = module.exports
       
-      if (extension && extension.activate) {
+      if (extension && (extension.activate || extension.run)) {
+        if (extension.activate) await extension.activate(context, api)
         console.log(`[ExtensionHost] Activated ${id}`)
-        extension.activate(context, api)
         this.activeExtensions.set(id, { extension, context })
       }
     } catch (e) {
@@ -95,7 +95,7 @@ class ExtensionHost {
     this.eventListeners.get('onDidSaveTextDocument').add(callback)
     
     return () => {
-      this.eventListeners.get('onDidSaveTextDocument').delete(callback)
+      this.eventListeners.get('onDidSaveTextDocument')?.delete(callback)
     }
   }
 
@@ -148,22 +148,6 @@ class ExtensionHost {
   // Clear all event listeners (used when reloading IDE or unloading)
   clearListeners() {
     this.eventListeners.clear()
-  }
-
-  // Unload an extension from memory
-  unloadExtension(id) {
-    if (this.activeExtensions.has(id)) {
-      const ext = this.activeExtensions.get(id)
-      if (ext && typeof ext.deactivate === 'function') {
-        try {
-          ext.deactivate()
-        } catch (e) {
-          console.error(`[ExtensionHost] Error deactivating ${id}:`, e)
-        }
-      }
-      this.activeExtensions.delete(id)
-      console.log(`[ExtensionHost] Unloaded ${id}`)
-    }
   }
 }
 

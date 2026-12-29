@@ -54,6 +54,8 @@ dist/
 data/
 /data/chroma_db/
 apps/python-backend/data/
+# Shipped with the app, not user data
+!apps/python-backend/app/data/
 .aeres/
 **/.aeres/
 *.db

@@ -508,6 +508,7 @@ export const useStore = create(
         rightPanelWidth: state.rightPanelWidth,
         terminalPanelHeight: state.terminalPanelHeight,
         installedExtensions: state.installedExtensions,
+        disabledExtensions: state.disabledExtensions,
       }),
     }
   )

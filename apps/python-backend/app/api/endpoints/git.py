@@ -147,6 +147,25 @@ async def git_diff(path: str = Query(...), file: str = Query(""), user: dict = D
     return {"diff": output}
 
 
+@router.get("/blame")
+async def git_blame_line(path: str = Query(...), file: str = Query(...), line: int = Query(..., ge=1), user: dict = Depends(get_current_user)):
+    """Return author, time and summary of the last commit touching one line (blame is null if unavailable)."""
+    target = shlex.quote(file.replace("\\", "/"))
+    try:
+        out = await _run_git(f"blame --porcelain -L {line},{line} -- {target}", path)
+    except Exception:
+        return {"blame": None}  # not a repo, untracked file, or line not committed yet
+    lines = out.splitlines()
+    if not lines or lines[0].startswith("0" * 40):
+        return {"blame": None}
+    fields = dict(l.split(" ", 1) for l in lines[1:] if " " in l and not l.startswith("\t"))
+    return {"blame": {
+        "author": fields.get("author", ""),
+        "time": int(fields.get("author-time", 0)),
+        "summary": fields.get("summary", ""),
+    }}
+
+
 @router.get("/branches")
 async def git_branches(path: str = Query(...), user: dict = Depends(get_current_user)):
     output = await _run_git("branch -a", path)

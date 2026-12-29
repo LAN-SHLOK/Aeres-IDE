@@ -1,6 +1,4 @@
 use std::sync::{Arc, Mutex};
-use tauri_plugin_shell::ShellExt;
-use tauri_plugin_shell::process::CommandEvent;
 use tauri::{AppHandle, Manager, State, Emitter, WebviewWindowBuilder, WebviewUrl};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -10,6 +8,21 @@ use std::thread;
 use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
 use notify::{Watcher, RecursiveMode, RecommendedWatcher};
 use std::path::Path;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+/// Build a command that never flashes a console window in the packaged Windows app.
+fn background_command(program: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
 
 lazy_static::lazy_static! {
     static ref DEBUG_PROCESSES: Arc<Mutex<HashMap<String, Child>>> = Arc::new(Mutex::new(HashMap::new()));
@@ -45,12 +58,12 @@ async fn watch_project(app: AppHandle, path: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn debug_launch(app: AppHandle, file_path: String, cwd: Option<String>) -> Result<Value, String> {
-    let mut cmd = Command::new("node");
+    let mut cmd = background_command("node");
     cmd.arg(file_path.clone());
     
     // Check extension
     if file_path.ends_with(".py") {
-        cmd = Command::new("python");
+        cmd = background_command("python");
         cmd.arg("-u"); // Unbuffered output
         cmd.arg(file_path.clone());
     }
@@ -161,8 +174,8 @@ async fn check_diagnostics(file_path: String) -> Result<Value, String> {
             #[cfg(not(target_os = "windows"))]
             let npx_cmd = "npx";
 
-            let output = std::process::Command::new(npx_cmd)
-                .args(["eslint", "--format", "json", &file_path])
+            let output = background_command(npx_cmd)
+                .args(["--no-install", "eslint", "--format", "json", &file_path])
                 .output();
                 
             if let Ok(output) = output {
@@ -196,7 +209,7 @@ async fn check_diagnostics(file_path: String) -> Result<Value, String> {
             
             if diagnostics.is_empty() && ext == "js" {
                 let node_cmd = "node";
-                if let Ok(output) = std::process::Command::new(node_cmd).args(["-c", &file_path]).output() {
+                if let Ok(output) = background_command(node_cmd).args(["-c", &file_path]).output() {
                     if !output.status.success() {
                         let stderr = String::from_utf8_lossy(&output.stderr);
                         if let Some(first_line) = stderr.lines().next() {
@@ -214,7 +227,7 @@ async fn check_diagnostics(file_path: String) -> Result<Value, String> {
         },
         "py" => {
             let python_cmd = "python";
-            let output = std::process::Command::new(python_cmd)
+            let output = background_command(python_cmd)
                 .args(["-m", "ruff", "check", "--output-format", "json", &file_path])
                 .output();
                 
@@ -257,7 +270,7 @@ except SyntaxError as e:
 except Exception:
     pass
 "#;
-                if let Ok(output) = std::process::Command::new(python_cmd)
+                if let Ok(output) = background_command(python_cmd)
                     .args(["-c", python_script, &file_path])
                     .output() 
                 {
@@ -292,7 +305,7 @@ except Exception:
                     break;
                 }
             }
-            let output = std::process::Command::new("cargo")
+            let output = background_command("cargo")
                 .current_dir(&root_dir)
                 .args(["check", "--message-format=json"])
                 .output();
@@ -343,7 +356,7 @@ except Exception:
         },
         "go" => {
             let dir = path.parent().unwrap_or(Path::new("."));
-            if let Ok(output) = std::process::Command::new("go")
+            if let Ok(output) = background_command("go")
                 .current_dir(dir)
                 .args(["build", "-e"])
                 .output() {
@@ -371,7 +384,7 @@ except Exception:
         },
         "c" | "cpp" | "cxx" | "h" | "hpp" => {
             let compiler = if ext == "c" { "gcc" } else { "g++" };
-            if let Ok(output) = std::process::Command::new(compiler)
+            if let Ok(output) = background_command(compiler)
                 .args(["-fsyntax-only", &file_path])
                 .output() {
                 if !output.status.success() {
@@ -401,14 +414,38 @@ except Exception:
 
 struct BackendState {
     port: Mutex<Option<u16>>,
-    process: Mutex<Option<tauri_plugin_shell::process::CommandChild>>,
+    process: Mutex<Option<Child>>,
+}
+
+fn kill_child_tree(mut child: Child) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let pid = child.id();
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 impl Drop for BackendState {
     fn drop(&mut self) {
         if let Ok(mut lock) = self.process.lock() {
             if let Some(child) = lock.take() {
-                let _ = child.kill();
+                kill_child_tree(child);
+            }
+        }
+    }
+}
+
+fn kill_sidecar_process(app_handle: &AppHandle) {
+    if let Some(state) = app_handle.try_state::<BackendState>() {
+        if let Ok(mut lock) = state.process.lock() {
+            if let Some(child) = lock.take() {
+                kill_child_tree(child);
             }
         }
     }
@@ -732,113 +769,125 @@ pub fn run() {
             }
 
             let handle = app.handle().clone();
-            
+
             tauri::async_runtime::spawn(async move {
-                let port = portpicker::pick_unused_port().unwrap_or(8008);
-                println!("Assigned sidecar port: {}", port);
-                
-                let state: State<BackendState> = handle.state();
-                *state.port.lock().unwrap() = Some(port);
+                let log_file = std::env::temp_dir().join("aeres_sidecar.log");
+                let _ = std::fs::write(&log_file, "Starting Aeres backend...\n");
 
-                let backend_path = if std::path::Path::new("../../python-backend/main.py").exists() {
-                    "../../python-backend/main.py"
-                } else if std::path::Path::new("../python-backend/main.py").exists() {
-                    "../python-backend/main.py"
-                } else if std::path::Path::new("apps/python-backend/main.py").exists() {
-                    "apps/python-backend/main.py"
-                } else {
-                    "main.py" // Fallback
-                };
-                
-                #[cfg(debug_assertions)]
-                let (mut rx, mut _child) = handle
-                    .shell()
-                    .command("python")
-                    .arg(backend_path)
-                    .env("BACKEND_PORT", port.to_string())
-                    .spawn()
-                    .expect("Failed to spawn sidecar");
-                
-                #[cfg(debug_assertions)]
-                {
-                    *state.process.lock().unwrap() = Some(_child);
-                }
-
-                #[cfg(debug_assertions)]
-                {
-                    let log_file = std::env::temp_dir().join("aeres_sidecar.log");
-                    let _ = std::fs::write(&log_file, "Starting sidecar...\n");
-                    
-                    while let Some(event) = rx.recv().await {
-                        match event {
-                            CommandEvent::Stdout(line) => {
-                                let text = format!("sidecar output: {}\n", String::from_utf8_lossy(&line));
-                                if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&log_file) {
-                                    let _ = f.write_all(text.as_bytes());
-                                }
-                            }
-                            CommandEvent::Stderr(line) => {
-                                let text = format!("sidecar error: {}\n", String::from_utf8_lossy(&line));
-                                if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&log_file) {
-                                    let _ = f.write_all(text.as_bytes());
-                                }
-                            }
-                            CommandEvent::Terminated(payload) => {
-                                let text = format!("sidecar terminated: {:?}\n", payload.code);
-                                if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&log_file) {
-                                    let _ = f.write_all(text.as_bytes());
-                                }
-                            }
-                            CommandEvent::Error(err) => {
-                                let text = format!("sidecar event error: {}\n", err);
-                                if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&log_file) {
-                                    let _ = f.write_all(text.as_bytes());
-                                }
-                            }
-                            _ => {}
+                let log_line = {
+                    let log_file = log_file.clone();
+                    move |msg: &str| {
+                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_file) {
+                            let _ = f.write_all(msg.as_bytes());
+                            let _ = f.write_all(b"\n");
                         }
                     }
-                }
+                };
+
+                #[cfg(debug_assertions)]
+                let mut cmd = {
+                    let backend_path = if Path::new("../../python-backend/main.py").exists() {
+                        "../../python-backend/main.py"
+                    } else if Path::new("../python-backend/main.py").exists() {
+                        "../python-backend/main.py"
+                    } else if Path::new("apps/python-backend/main.py").exists() {
+                        "apps/python-backend/main.py"
+                    } else {
+                        "main.py"
+                    };
+
+                    let backend_dir = Path::new(backend_path).parent().unwrap_or_else(|| Path::new("."));
+                    let win_venv = backend_dir.join("venv").join("Scripts").join("python.exe");
+                    let unix_venv = backend_dir.join("venv").join("bin").join("python");
+                    let python_bin = if win_venv.exists() {
+                        win_venv.to_string_lossy().into_owned()
+                    } else if unix_venv.exists() {
+                        unix_venv.to_string_lossy().into_owned()
+                    } else {
+                        "python".to_string()
+                    };
+
+                    log_line(&format!("Dev backend command: {} {}", python_bin, backend_path));
+                    let mut c = Command::new(python_bin);
+                    c.arg(backend_path);
+                    c
+                };
 
                 #[cfg(not(debug_assertions))]
+                let mut cmd = {
+                    let resource_dir = handle.path().resource_dir().unwrap_or_default();
+                    let candidate_a = resource_dir.join("resources").join("backend").join(if cfg!(windows) { "backend.exe" } else { "backend" });
+                    let candidate_b = resource_dir.join("backend").join(if cfg!(windows) { "backend.exe" } else { "backend" });
+                    let backend_exe = if candidate_a.exists() {
+                        candidate_a
+                    } else {
+                        candidate_b
+                    };
+
+                    log_line(&format!("Production backend exe: {}", backend_exe.display()));
+                    let mut c = Command::new(&backend_exe);
+                    if let Some(parent) = backend_exe.parent() {
+                        c.current_dir(parent);
+                    }
+                    c
+                };
+
+                // Pass BACKEND_PORT=0 so Python atomically binds a free OS port with zero TOCTOU race.
+                cmd.env("BACKEND_PORT", "0")
+                    .env("PYTHONUNBUFFERED", "1")
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+
+                #[cfg(target_os = "windows")]
                 {
-                    match handle.shell().sidecar("backend") {
-                        Ok(mut cmd) => {
-                            cmd = cmd.env("BACKEND_PORT", port.to_string());
-                            match cmd.spawn() {
-                                Ok((mut rx, mut child)) => {
-                                    *state.process.lock().unwrap() = Some(child);
-                                    let log_file = std::env::temp_dir().join("aeres_sidecar.log");
-                                    let _ = std::fs::write(&log_file, "Starting production sidecar...\n");
-                                    
-                                    tauri::async_runtime::spawn(async move {
-                                        while let Some(event) = rx.recv().await {
-                                            match event {
-                                                CommandEvent::Stdout(line) => {
-                                                    let text = format!("sidecar output: {}\n", String::from_utf8_lossy(&line));
-                                                    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&log_file) {
-                                                        let _ = f.write_all(text.as_bytes());
-                                                    }
-                                                }
-                                                CommandEvent::Stderr(line) => {
-                                                    let text = format!("sidecar error: {}\n", String::from_utf8_lossy(&line));
-                                                    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&log_file) {
-                                                        let _ = f.write_all(text.as_bytes());
-                                                    }
-                                                }
-                                                _ => {}
-                                            }
+                    use std::os::windows::process::CommandExt;
+                    cmd.creation_flags(CREATE_NO_WINDOW);
+                }
+
+                match cmd.spawn() {
+                    Ok(mut child) => {
+                        let stdout = child.stdout.take();
+                        let stderr = child.stderr.take();
+
+                        let state: State<BackendState> = handle.state();
+                        *state.process.lock().unwrap() = Some(child);
+
+                        if let Some(out) = stdout {
+                            let handle_out = handle.clone();
+                            let log_file_out = log_file.clone();
+                            thread::spawn(move || {
+                                let reader = BufReader::new(out);
+                                for line in reader.lines().flatten() {
+                                    if let Some(port_str) = line.strip_prefix("AERES_BACKEND_PORT=") {
+                                        if let Ok(port) = port_str.trim().parse::<u16>() {
+                                            println!("Backend bound atomically on port: {}", port);
+                                            let st: State<BackendState> = handle_out.state();
+                                            *st.port.lock().unwrap() = Some(port);
                                         }
-                                    });
+                                    }
+                                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_file_out) {
+                                        let _ = f.write_all(format!("sidecar output: {}\n", line).as_bytes());
+                                    }
                                 }
-                                Err(e) => {
-                                    println!("Failed to spawn backend sidecar: {}", e);
+                            });
+                        }
+
+                        if let Some(err) = stderr {
+                            let log_file_err = log_file.clone();
+                            thread::spawn(move || {
+                                let reader = BufReader::new(err);
+                                for line in reader.lines().flatten() {
+                                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_file_err) {
+                                        let _ = f.write_all(format!("sidecar error: {}\n", line).as_bytes());
+                                    }
                                 }
-                            }
+                            });
                         }
-                        Err(e) => {
-                            println!("Failed to initialize backend sidecar command: {}", e);
-                        }
+                    }
+                    Err(e) => {
+                        let msg = format!("Failed to spawn backend process: {}", e);
+                        eprintln!("{}", msg);
+                        log_line(&msg);
                     }
                 }
             });
@@ -854,8 +903,9 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app_handle, event| match event {
+        .run(|app_handle, event| match event {
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+                kill_sidecar_process(app_handle);
                 if let Ok(mut terminals) = TERMINALS.lock() {
                     for (_, mut pty) in terminals.drain() {
                         let _ = pty.child.kill();

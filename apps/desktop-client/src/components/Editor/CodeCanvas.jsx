@@ -44,6 +44,7 @@ export default function CodeCanvas() {
   const [localContent, setLocalContent] = useState('')
   const editorRef = useRef(null)
   const monacoRef = useRef(null)
+  const vimStatusRef = useRef(null)
   const lastOnChangeValue = useRef('')
   const pendingUserEdits = useRef(new Set())
   const highlightDecorationsRef = useRef([])
@@ -720,58 +721,74 @@ export default function CodeCanvas() {
     monaco.editor.setModelMarkers(model, 'aeres-lsp', markers)
   }, [activeTab?.path, fileDiagnostics, editorLoaded])
 
-  // GitLens Elite Blame Annotations
+  // Git Blame annotation for the current line
   const hasGitLens = installedExtensions.includes('gitlens-elite') && !disabledExtensions.includes('gitlens-elite')
   useEffect(() => {
     const editor = editorRef.current
     const monaco = monacoRef.current
-    if (!editor || !monaco || !activeTab || !editorLoaded) return
+    if (!hasGitLens || !editor || !monaco || !activeTab?.path || !editorLoaded) return
 
-    let decs = []
-    if (hasGitLens) {
-      const position = editor.getPosition()
-      if (position) {
-        const line = position.lineNumber
-        decs.push({
-          range: new monaco.Range(line, 1, line, 1),
-          options: {
-            isWholeLine: true,
-            after: {
-              content: '    👤 Shlok, 2 days ago • Initial commit',
-              inlineClassName: 'text-slate-500 italic text-[10px] opacity-40 ml-4 pointer-events-none select-none'
+    let cancelled = false
+    let timer = null
+    let decorations = []
+    const filePath = activeTab.path
+
+    const showBlame = () => {
+      clearTimeout(timer)
+      timer = setTimeout(async () => {
+        // Runs after the cursor event: Monaco forbids changing decorations inside it
+        decorations = editor.deltaDecorations(decorations, [])
+        const line = editor.getPosition()?.lineNumber
+        const rootPath = useStore.getState().rootPath
+        if (!line || !rootPath || !window.electron?.git?.blameLine) return
+        try {
+          const blame = await window.electron.git.blameLine(rootPath, filePath, line)
+          if (cancelled || !blame || editor.getPosition()?.lineNumber !== line) return
+          const date = new Date(blame.time * 1000).toLocaleDateString()
+          const endColumn = editor.getModel().getLineMaxColumn(line)
+          decorations = editor.deltaDecorations(decorations, [{
+            range: new monaco.Range(line, endColumn, line, endColumn),
+            options: {
+              showIfCollapsed: true,
+              after: {
+                content: `    ${blame.author}, ${date} • ${blame.summary}`,
+                inlineClassName: 'text-slate-500 italic text-[10px] opacity-40 ml-4 pointer-events-none select-none'
+              }
             }
-          }
-        })
-      }
+          }])
+        } catch (err) {
+          console.warn('[GitBlame] Unavailable:', err)
+        }
+      }, 400)
     }
-    
-    // Set decorators
-    const prevDecs = editor.gitLensDecorations || []
-    editor.gitLensDecorations = editor.deltaDecorations(prevDecs, decs)
 
-    // Listen for cursor position change
-    const disposable = editor.onDidChangeCursorPosition(() => {
-      const pos = editor.getPosition()
-      if (!pos) return
-      let newDecs = []
-      const store = useStore.getState()
-      if (store.installedExtensions.includes('gitlens-elite') && !store.disabledExtensions.includes('gitlens-elite')) {
-        newDecs.push({
-          range: new monaco.Range(pos.lineNumber, 1, pos.lineNumber, 1),
-          options: {
-            isWholeLine: true,
-            after: {
-              content: '    👤 Shlok, 2 days ago • Initial commit',
-              inlineClassName: 'text-slate-500 italic text-[10px] opacity-40 ml-4 pointer-events-none select-none'
-            }
-          }
-        })
-      }
-      editor.gitLensDecorations = editor.deltaDecorations(editor.gitLensDecorations || [], newDecs)
-    })
-
-    return () => disposable.dispose()
+    showBlame()
+    const disposable = editor.onDidChangeCursorPosition(showBlame)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      disposable.dispose()
+      if (editor.getModel()) editor.deltaDecorations(decorations, [])
+    }
   }, [activeTab?.path, hasGitLens, editorLoaded])
+
+  // Vim Mode extension
+  const hasVim = installedExtensions.includes('vim-mode') && !disabledExtensions.includes('vim-mode')
+  useEffect(() => {
+    if (!hasVim || !editorInstance || !monacoRef.current) return
+    let cancelled = false
+    let vim = null
+    window.monaco = monacoRef.current // read by utils/monacoGlobal.js
+    import('monaco-vim').then((mod) => {
+      if (cancelled) return
+      const initVimMode = mod.initVimMode || mod.default?.initVimMode
+      vim = initVimMode(editorInstance, vimStatusRef.current)
+    }).catch((err) => console.error('[Vim] Failed to start:', err))
+    return () => {
+      cancelled = true
+      vim?.dispose()
+    }
+  }, [hasVim, editorInstance])
 
   if (batchModernizeState) {
     return <BatchModernizeView />
@@ -817,6 +834,8 @@ export default function CodeCanvas() {
           </button>
         </div>
       </div>
+
+      {hasVim && <div ref={vimStatusRef} className="h-5 shrink-0 px-3 font-mono text-[11px] text-aeres-muted" />}
 
       {/* Editor Area */}
       <div className="min-h-0 flex-1">

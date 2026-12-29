@@ -16,10 +16,10 @@ def get_marketplace_data():
         print(f"Error loading marketplace.json: {e}")
         return []
 
-def get_extensions_dir(workspace_root: str) -> str:
+def get_extensions_dir(workspace_root: str, create: bool = True) -> str:
     # We will use an "extensions" directory at the root of the workspace
     ext_dir = os.path.join(workspace_root, "extensions")
-    if not os.path.exists(ext_dir):
+    if create and not os.path.exists(ext_dir):
         try:
             os.makedirs(ext_dir)
         except Exception:
@@ -38,7 +38,8 @@ async def get_installed(body: dict):
     if not workspace_root:
         return []
     
-    ext_dir = get_extensions_dir(workspace_root)
+    # Listing must not create an "extensions" folder in the user's project
+    ext_dir = get_extensions_dir(workspace_root, create=False)
     installed = []
     
     if os.path.exists(ext_dir):

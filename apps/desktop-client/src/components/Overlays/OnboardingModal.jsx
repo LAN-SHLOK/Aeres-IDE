@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { Bot, Key, ArrowRight, ShieldCheck, ExternalLink } from 'lucide-react';
-const backendUrl = 'http://127.0.0.1:8008';
-const OnboardingModal = ({ onComplete }) => {
+import { invoke } from '@tauri-apps/api/core';
+
+const DEFAULT_BACKEND_URL = 'http://127.0.0.1:8008';
+
+const OnboardingModal = ({ backendUrl, onComplete }) => {
   const [groqKey, setGroqKey] = useState('');
   const [diagramKey, setDiagramKey] = useState('');
   const [googleKey, setGoogleKey] = useState('');
@@ -15,27 +18,24 @@ const OnboardingModal = ({ onComplete }) => {
       setError('A Groq API key is required to use the AI features.');
       return;
     }
-    if (!diagramKey.trim()) {
-      setError('A Catalyst Diagram Key is required to use the diagram engine.');
-      return;
-    }
     
     setIsSubmitting(true);
     setError('');
     
     try {
-      let currentBackendUrl = backendUrl;
-      try {
-        const { invoke } = window.__TAURI__.core;
-        const port = await invoke('get_backend_port');
-        if (port) {
-          currentBackendUrl = `http://127.0.0.1:${port}`;
+      let currentBackendUrl = backendUrl || DEFAULT_BACKEND_URL;
+      if (!backendUrl) {
+        try {
+          const port = await invoke('get_backend_port');
+          if (port) {
+            currentBackendUrl = `http://127.0.0.1:${port}`;
+          }
+        } catch (e) {
+          console.warn('Could not get backend port from Tauri, using default 8008');
         }
-      } catch (e) {
-        console.warn('Could not get backend port from Tauri, using default 8008');
       }
 
-      const response = await fetch(`${currentBackendUrl}/api/keys`, {
+      const response = await fetch(`${currentBackendUrl}/api/keys/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -48,6 +48,16 @@ const OnboardingModal = ({ onComplete }) => {
       
       if (!response.ok) {
         throw new Error('Failed to save API keys');
+      }
+
+      // Re-verify persisted state before unlocking the IDE.
+      const verifyRes = await fetch(`${currentBackendUrl}/api/keys/`);
+      if (!verifyRes.ok) {
+        throw new Error('Saved keys could not be verified. Please try again.');
+      }
+      const verifyData = await verifyRes.json();
+      if (!verifyData?.is_configured) {
+        throw new Error('Your Groq API key was not saved. Please try again.');
       }
       
       onComplete();
@@ -69,7 +79,7 @@ const OnboardingModal = ({ onComplete }) => {
             <h2 className="text-2xl font-bold text-white mb-2 font-display">Welcome to Aeres IDE ✨</h2>
             <p className="text-pink-100/70 text-sm max-w-md">
               Before we get started, we need to securely configure your AI provider. 
-              Your keys are stored locally and never leave your machine!
+              Your keys are stored on this device and only sent to the providers you use.
             </p>
           </div>
         </div>
@@ -100,7 +110,7 @@ const OnboardingModal = ({ onComplete }) => {
               <div>
                 <label className="mb-2 flex items-center text-sm font-medium text-pink-100">
                   <Key className="mr-2 h-4 w-4 text-pink-400" />
-                  Catalyst Diagram Key <span className="ml-1 text-red-400">*</span>
+                  Catalyst Diagram Key <span className="ml-2 text-[10px] uppercase tracking-wider text-pink-100/30 bg-white/5 px-2 py-0.5 rounded-full">Optional</span>
                 </label>
                 <input
                   type="password"
@@ -113,7 +123,7 @@ const OnboardingModal = ({ onComplete }) => {
             </div>
 
             <div className="mt-2 flex items-center justify-between text-xs text-pink-100/50">
-              <span>Primary key handles IDE chat; Diagram key handles heavy Cartographer JSON payloads.</span>
+              <span>Primary key handles IDE chat; an optional second key is used for diagrams (defaults to the primary key).</span>
               <a 
                 href="https://console.groq.com/keys" 
                 target="_blank" 

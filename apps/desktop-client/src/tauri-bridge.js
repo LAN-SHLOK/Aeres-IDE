@@ -515,6 +515,7 @@ window.electron = {
   // Git (Python backend proxy)
   git: {
     causalChain: async (opts) => await fetchProxy('/api/git/causal-chain', 'POST', opts),
+    blameLine: async (rootPath, file, line) => await fetchProxy(`/api/git/blame?path=${encodeURIComponent(rootPath)}&file=${encodeURIComponent(file)}&line=${line}`, 'GET').then(res => res.blame),
     diff: async (rootPath, file) => await fetchProxy(`/api/git/diff?path=${encodeURIComponent(rootPath)}&file=${encodeURIComponent(file || '')}`, 'GET').then(res => res.diff || ''),
     generateCommit: async (diff) => await fetchProxy('/api/git/generate-commit', 'POST', { diff }).then(res => res.message || ''),
     branches: async (rootPath) => await fetchProxy(`/api/git/branches?path=${encodeURIComponent(rootPath)}`, 'GET').then(res => res.branches || []),

@@ -11,11 +11,18 @@ try {
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
+import ErrorBoundary from './ErrorBoundary.jsx'
 import './index.css'
+import { loader } from '@monaco-editor/react'
+
+// Use the copy of Monaco bundled with the app (see vite.config.js) so the editor works offline.
+loader.config({ paths: { vs: new URL('./monaco/vs', document.baseURI).href } })
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>
 )
 

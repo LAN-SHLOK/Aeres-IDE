@@ -3,7 +3,7 @@
   
   <h1>Aeres IDE</h1>
   <p><b>The Agentic Developer Workspace</b></p>
-  <p>A lightning-fast, fully-local Tauri IDE powered by autonomous AI agents, Causal Maps, Temporal Lens profiling, and real-time code intelligence.</p>
+  <p>A lightning-fast, local-first Tauri IDE powered by autonomous AI agents, Causal Maps, Temporal Lens profiling, and real-time code intelligence.</p>
   
   <p>
     <img src="https://img.shields.io/badge/Tauri-24C6DC?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri" />
@@ -138,7 +138,7 @@ graph TD
 | **Desktop Shell** | Rust + Tauri v2 | Native OS integration, PTY terminals, file watcher, syntax checking, window management |
 | **Frontend UI** | React + Vite + Monaco | Code editor, terminal tabs, panels, overlays, D3 visualizations, command palette |
 | **AI Backend** | Python + FastAPI + Uvicorn | All AI agents, LSP bridge, RAG engine, git operations, profiling, database viewer |
-| **Authentication** | Clerk (JWT RS256) | User authentication with JWKS rotation, dev-mode bypass for local development |
+| **Authentication** | Clerk (JWT RS256) | Web portal login. The local backend verifies tokens only when `CLERK_JWT_ISSUER` is set; the installer does not set it |
 | **Security** | CORS regex whitelist | Blocks drive-by attacks from malicious websites targeting the local backend |
 
 ---
@@ -249,18 +249,18 @@ git --version && node -v && npm -v && python --version && cargo --version && rus
      ```
      *(Ignore `apps/desktop-client/.env.example` — it currently lists backend keys by mistake.)*
 
-4. **Create empty sidecar placeholders (first-time clone only)**
+4. **Create the backend resource placeholder (first-time clone only)**
 
-   Tauri checks these gitignored paths even in dev mode:
+   Tauri checks this gitignored path even in dev mode:
    ```powershell
    # Windows (PowerShell, from repo root)
-   New-Item -ItemType Directory -Force "apps/desktop-client/src-tauri/bin","apps/desktop-client/src-tauri/resources/backend" | Out-Null
-   New-Item -ItemType File -Force "apps/desktop-client/src-tauri/bin/backend-x86_64-pc-windows-msvc.exe","apps/desktop-client/src-tauri/resources/backend/.gitkeep" | Out-Null
+   New-Item -ItemType Directory -Force "apps/desktop-client/src-tauri/resources/backend" | Out-Null
+   New-Item -ItemType File -Force "apps/desktop-client/src-tauri/resources/backend/.gitkeep" | Out-Null
    ```
    ```bash
    # macOS / Linux (from repo root)
-   mkdir -p apps/desktop-client/src-tauri/bin apps/desktop-client/src-tauri/resources/backend
-   touch apps/desktop-client/src-tauri/bin/backend-$(rustc -vV | sed -n 's/host: //p') apps/desktop-client/src-tauri/resources/backend/.gitkeep
+   mkdir -p apps/desktop-client/src-tauri/resources/backend
+   touch apps/desktop-client/src-tauri/resources/backend/.gitkeep
    ```
 
 5. **Install packages and start everything (from the root `Aeres-IDE/` folder)**
@@ -277,7 +277,7 @@ git --version && node -v && npm -v && python --version && cargo --version && rus
 - **`cargo metadata ... program not found`** → Install Rust from [rustup.rs](https://rustup.rs/) and **open a new terminal**.
 - **`linker link.exe not found` (Windows)** → Install [C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **"Desktop development with C++"**.
 - **`npm run dev:all` fails with script not found** → Make sure you are in the root `Aeres-IDE/` folder (`cd ../..`).
-- **Missing `bin\backend-...` or `resources/backend/**/*`** → Run step 4 above (or `.\build_aeres.ps1` for a real build).
+- **Missing `resources/backend/**/*`** → Run step 4 above (or `.\build_aeres.ps1` for a real build).
 - **Port `8008` already in use** → Stop any manually started backend before running `npm run dev:all`.
 - **`vscode-ripgrep` HTTP 403 during `npm install`** → Run `npm install --ignore-scripts`, download `ripgrep-v13.0.0-4-x86_64-pc-windows-msvc.zip` from [microsoft/ripgrep-prebuilt](https://github.com/microsoft/ripgrep-prebuilt/releases/download/v13.0.0-4/ripgrep-v13.0.0-4-x86_64-pc-windows-msvc.zip) into `$env:TEMP\vscode-ripgrep-cache-1.13.2\`, then run `node node_modules\vscode-ripgrep\lib\postinstall.js`, `node node_modules\esbuild\install.js`, `node node_modules\electron\install.js`, and `node scripts\prebuild.js` + `node scripts\post-install.js` inside `node_modules\node-pty`.
 - **Login "Open Aeres IDE" button does nothing** → Both the **downloaded installer** (new builds) and **running locally** (`npm run dev:all`) now register the `aeres://` link automatically when the app starts — no manual setup needed. Only the older `v0.1.0` installer had a config bug that broke it.
@@ -286,13 +286,13 @@ git --version && node -v && npm -v && python --version && cargo --version && rus
 
 ## Building for Production (Standalone Executable)
 
-You can compile the entire IDE (including the Python AI engine) into a single standalone `.exe` using the automated build script.
+You can package the entire IDE (including the Python AI engine) into a Windows installer using the automated build script.
 
 ```powershell
 # In the root of the repository
 .\build_aeres.ps1
 ```
-This script uses PyInstaller to compile the backend into a Tauri sidecar and automatically runs the Tauri release pipeline to generate your `.msi` and `.exe` installers.
+This script uses PyInstaller to compile the backend, bundles it as a Tauri resource, and automatically runs the Tauri release pipeline to generate your `.msi` and `.exe` installers.
 
 ---
 
@@ -314,7 +314,7 @@ Aeres separates intelligent analysis from autonomous execution to keep you safel
 ### 3. Smart Gitignore & Extensions
 Aeres features a rich extension ecosystem right out of the box:
 * **Smart Gitignore:** Automatically scans your project's technology stack and instantly generates or updates the perfect `.gitignore` file, stripping out binary blobs, test caches, and OS junk to keep your repo pristine.
-* **Built-in Support:** Deep integrations for Docker, Tailwind CSS, and Vim bindings are natively available as extensions.
+* **Built-in Support:** Docker and Tailwind CSS config generators, Vim keybindings, and inline Git blame are available from the Extensions panel.
 
 ### 4. Context-Aware Codebase Q&A (RAG)
 When working in a massive, unfamiliar codebase:
@@ -332,7 +332,9 @@ Understanding project structure is no longer just reading folders:
 * **Web Preview Panel:** Aeres features a built-in browser preview panel, allowing you to see your React or HTML changes update in real-time alongside your code, without ever switching windows.
 
 ### 7. Standalone Desktop Experience
-* Despite heavy AI and Python backend requirements, Aeres compiles down to a single, easily distributable `.exe` via Tauri and PyInstaller. No Docker containers, no complex setup scripts for end-users—just download, click, and code.
+* Despite heavy AI and Python backend requirements, Aeres ships as one Windows installer built with Tauri and PyInstaller. No Docker containers or setup scripts: the editor, terminal and AI backend are included.
+* **What needs internet:** AI features call Groq with your own API key, login uses the web portal, and the first codebase Q&A downloads a small embedding model.
+* **What needs extra tools:** language features use the toolchains on your machine: Node.js for JavaScript/TypeScript, Python with `debugpy` for Python debugging, and `gopls`, `rust-analyzer` or `clangd` for Go, Rust and C/C++.
 
 ---
 
@@ -368,7 +370,7 @@ Building a full IDE from scratch surfaces brutal, real-world bugs that no tutori
 
 **Fix:** 
 1. We wrapped individual file and folder components in `React.memo` so they only re-render if their specific props (like expansion state) change.
-2. We implemented virtualization (via `react-window`) so only the 30-40 file nodes currently visible on the screen are actually rendered to the DOM.
+2. The Rust file scanner skips heavy folders such as `node_modules` and stops at 10,000 entries.
 
 ---
 
