@@ -10,12 +10,42 @@ from app.core.project_files import project_files
 
 FILE_LIST_LIMIT = 200
 
+# How chat answers are laid out (Settings, AI, Answer style). Many readers are students:
+# a predictable shape makes long answers easy to scan.
+ANSWER_LAYOUTS = {
+    "organised": (
+        "Lay out every answer in Markdown like this:\n"
+        "1. Start with one short sentence that answers the question directly (no heading before it).\n"
+        "2. Then sections with short '### ' headings, only the ones that help: for example "
+        "'### How it works', '### Steps', '### Code', '### Watch out'.\n"
+        "3. Use numbered lists for steps and bullet lists for options; keep each item to one or two lines.\n"
+        "4. Put code in fenced blocks with the language name, and name the file above the block when it is a file.\n"
+        "5. Use **bold** only for the few words that matter most.\n"
+        "6. End with '### In short' and one or two lines. Skip it for answers under five lines.\n"
+        "Use plain words, explain terms a beginner may not know, and never pad the answer."
+    ),
+    "short": (
+        "Answer in at most five short lines of Markdown. Give the direct answer first. "
+        "Show code only if it is needed, in one fenced block with the language name. No headings."
+    ),
+    "detailed": (
+        "Give a thorough answer in Markdown: start with a one-sentence answer, then '### ' sections that explain "
+        "the why and the how step by step, with numbered steps, fenced code blocks with the language name, "
+        "an example, common mistakes under '### Watch out', and finish with '### In short'."
+    ),
+}
+
+
+def answer_layout(style: str) -> str:
+    return ANSWER_LAYOUTS.get((style or "").lower(), ANSWER_LAYOUTS["organised"])
+
+
 class CodebaseAgent:
     def __init__(self, root_path: str):
         self.root_path = root_path
 
     async def answer_question(self, question: str, file_context: str = "", history: List[Dict] = None,
-                              images: List[str] = None) -> str:
+                              images: List[str] = None, style: str = "organised") -> str:
         if images and not question.strip():
             question = "What is in the attached image?"
         # Fast-path: Skip CPU-heavy RAG embedding generation for simple greetings or very short queries
@@ -57,7 +87,7 @@ class CodebaseAgent:
             "Use the provided context to answer questions accurately. If you don't know, say so. "
             "When the context lists the files of the open project, the project is loaded: work from that list "
             "and the file parts you were given, and name files the developer could ask about next. "
-            "Be technical, concise, and proactive."
+            "Be technical, concise, and proactive.\n\n" + answer_layout(style)
         )
         
         user_prompt = f"Context:\n{full_context}\n\nQuestion: {question}"

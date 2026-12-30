@@ -24,6 +24,7 @@ from app.api.endpoints import (
     env,
     proxy,
     extensions,
+    usage,
 )
 from app.core.ai_provider import AiProviderMiddleware
 from app.core.access import ALLOWED_ORIGINS, PREVIEW_KEY, AccessMiddleware, install_log_redaction
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
     application.include_router(proxy.router, prefix="/api/proxy", tags=["proxy"])
     application.include_router(db_viewer.router, prefix="/api/db", tags=["db-viewer"])
     application.include_router(extensions.router, prefix="/api/extensions", tags=["extensions"])
+    application.include_router(usage.router, prefix="/api/usage", tags=["usage"])
 
     return application
 

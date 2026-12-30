@@ -10,20 +10,41 @@
   --aeres-border: #2a2540;  /* Subtle dark violet border */
   --aeres-violet: #c084fc;  /* Soft lavender */
   --aeres-text: #fffdf9;    /* Soft warm cream */
-  --aeres-muted: #7a748c;   /* Slate lavender */
+  --aeres-muted: #a39cb5;   /* Slate lavender, 4.5:1 or more on the panels */
+  --aeres-raised: #1c1d2b;
+  --aeres-border-strong: #4a4560;
+  --aeres-ink: #000000;
+  --aeres-pink: #ffb3c1;
+  --aeres-accent-text: #c084fc;
+  --aeres-accent-soft: rgba(192, 132, 252, 0.14);
+  --aeres-focus: #ffb3c1;
+  --aeres-danger: #ff8a8a;
+  --aeres-warn: #f5c06b;
+  /* Shared shapes. Plain themes draw quiet lines; the Cutie family draws ink (set below) */
+  --aeres-line: var(--aeres-border);
+  --aeres-pop: var(--aeres-violet);
+  --aeres-pop-text: #ffffff;
+  --aeres-pop-shadow: none;
+  --aeres-card-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  --aeres-strip: var(--aeres-surface);
+  --aeres-strip-text: var(--aeres-text);
 }
+
+/* Keyboard focus is always visible, in every theme */
+:focus-visible {
+  outline: 2px solid var(--aeres-focus);
+  outline-offset: 2px;
+}
+.monaco-editor :focus-visible, .xterm :focus-visible { outline: none; }
 
 body {
   margin: 0;
   background-color: transparent; /* Allow Electron vibrancy to show */
   color: var(--aeres-text);
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Quicksand', 'Fredoka', system-ui, -apple-system, sans-serif;
+  font-weight: 500;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
-  /* Soft soothing Y2K pastel grid to prevent eye strain and look ultra-cute */
-  background-size: 32px 32px;
-  background-image: linear-gradient(to right, rgba(216, 180, 254, 0.025) 1px, transparent 1px),
-                    linear-gradient(to bottom, rgba(216, 180, 254, 0.025) 1px, transparent 1px);
 }
 
 /* Frosted glass utility */
@@ -68,7 +89,7 @@ body {
 
 /* Temporal Lens Pill - Muted Badges far right */
 .aeres-temporal-lens {
-  @apply px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-tight opacity-80;
+  @apply px-2 py-0.5 rounded-full text-[11px] font-semibold;
 }
 
 .lens-green { @apply bg-emerald-500/10 text-emerald-400 border border-emerald-500/20; }
@@ -77,11 +98,11 @@ body {
 
 /* Blame - Muted & Discreet */
 .aeres-blame-annotation {
-  @apply text-slate-500 italic text-[10px] ml-4 opacity-40;
+  @apply text-slate-500 text-[12px] ml-4;
 }
 
 .btn-aeres {
-  @apply bg-[#7C3AED] text-white text-[11px] font-bold uppercase tracking-wider px-4 py-1.5 rounded-sm shadow-lg shadow-[#7C3AED]/20 transition-all hover:opacity-90 active:scale-[0.98];
+  @apply bg-[#7C3AED] text-white text-[13px] font-semibold px-4 py-1.5 rounded-md transition-all hover:opacity-90 active:scale-[0.98];
 }
 
 .glass-panel {
@@ -168,252 +189,349 @@ body,
   border-color: var(--aeres-violet) !important;
 }
 
+@layer components {
+/* Secondary button, next to a primary one */
+.aeres-btn-quiet {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 32px; padding: 6px 14px; border-radius: 9999px;
+  border: 2px solid var(--aeres-line);
+  background: var(--aeres-surface); color: var(--aeres-text);
+  font-weight: 600; font-size: 13px;
+  box-shadow: var(--aeres-pop-shadow);
+  transition: background-color 0.12s ease-out, transform 0.12s ease-out;
+}
+.aeres-btn-quiet:hover { background: var(--aeres-raised); }
+.aeres-btn-quiet:active { transform: translate(1px, 1px); box-shadow: none; }
+
 /* ========================================================
-   🧁 CUTE RETRO NEO-BRUTALIST THEME OVERRIDES (Y2K STYLE) 🧁
+   Shared pieces, used by every theme
    ======================================================== */
 
-/* Soothing pastel grid backgrounds globally */
-.theme-cutie-dark, .theme-cutie-light {
-  font-family: 'Quicksand', 'Fredoka', 'Inter', sans-serif !important;
+/* A sticker: small bordered button. Pressed, selected or on = filled with the pop colour */
+.aeres-sticker {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 2px solid var(--aeres-line);
+  border-radius: 10px;
+  background: var(--aeres-surface);
+  color: var(--aeres-text);
+  font-weight: 600;
+  box-shadow: var(--aeres-pop-shadow);
+  transition: transform 0.12s ease-out, box-shadow 0.12s ease-out, background-color 0.12s ease-out;
+  cursor: pointer;
+}
+.aeres-sticker:hover:not(:disabled) { background: var(--aeres-raised); }
+.aeres-sticker:active:not(:disabled) { transform: translate(1px, 1px); box-shadow: none; }
+.aeres-sticker.is-on, .aeres-sticker[aria-pressed="true"], .aeres-sticker[aria-selected="true"] {
+  background: var(--aeres-pop); color: var(--aeres-pop-text);
 }
 
-/* Base Y2K grid background for main panels */
-.theme-cutie-dark body::after, .theme-cutie-light body::after {
+/* A floating card: menus, popovers, dialogs */
+.aeres-ink-card {
+  background: var(--aeres-raised);
+  color: var(--aeres-text);
+  border: 2px solid var(--aeres-line);
+  border-radius: 14px;
+  box-shadow: var(--aeres-card-shadow);
+}
+
+/* Menu rows: the pop colour shows where the pointer or keyboard is */
+.aeres-menu-item { color: var(--aeres-text); transition: background-color 0.08s ease-out; }
+.aeres-menu-item:hover:not(:disabled), .aeres-menu-item:focus-visible { background: var(--aeres-pop); color: var(--aeres-pop-text); outline: none; }
+.aeres-menu-keys { color: var(--aeres-muted); }
+.aeres-menu-item:hover .aeres-menu-keys, .aeres-menu-item:focus-visible .aeres-menu-keys { color: inherit; }
+.aeres-menu-top { color: var(--aeres-text); border: 2px solid transparent; }
+.aeres-menu-top:hover { background: var(--aeres-raised); }
+.aeres-menu-top.is-open { background: var(--aeres-pop); color: var(--aeres-pop-text); border-color: var(--aeres-line); }
+
+/* Editor tabs */
+.aeres-tabbar { background: var(--aeres-surface); border-bottom: 1px solid var(--aeres-line); }
+.aeres-tab { color: var(--aeres-muted); background: var(--aeres-bg); transition: background-color 0.1s ease-out; }
+.aeres-tab:hover { color: var(--aeres-text); background: var(--aeres-raised); }
+.aeres-tab.is-active { color: var(--aeres-pop-text); background: var(--aeres-pop); }
+
+/* Chat bubbles */
+.aeres-bubble {
+  border: 2px solid var(--aeres-line);
+  border-radius: 16px;
+  box-shadow: var(--aeres-pop-shadow);
+  color: var(--aeres-text);
+}
+.aeres-bubble.is-user { background: var(--aeres-accent-soft); }
+.aeres-bubble.is-aeres { background: var(--aeres-surface); }
+.aeres-bubble.is-done { background: rgba(45, 212, 191, 0.12); }
+
+/* Panel header strip: one per panel */
+.aeres-strip {
+  display: flex; align-items: center; gap: 8px;
+  height: 40px; flex-shrink: 0; padding: 0 12px;
+  background: var(--aeres-strip);
+  color: var(--aeres-strip-text);
+  border-bottom: 1px solid var(--aeres-line);
+}
+.aeres-panel-title {
+  font-family: 'Fredoka Variable', 'Fredoka', sans-serif;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0;
+  color: inherit;
+}
+
+/* Left dock buttons: the name is always shown under the icon */
+.aeres-dock-btn { color: var(--aeres-muted); border: 2px solid transparent; }
+.aeres-dock-btn:hover { background: var(--aeres-raised); color: var(--aeres-text); }
+.aeres-dock-btn.is-active { background: var(--aeres-pop); color: var(--aeres-pop-text); border-color: var(--aeres-line); box-shadow: var(--aeres-pop-shadow); }
+.aeres-dock-btn.is-agent.is-active { background: var(--aeres-pink); color: #000000; }
+
+/* Status bar (flat footer in plain themes, a pill in the Cutie family) */
+.aeres-statusbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  height: 28px; flex-shrink: 0; padding: 0 12px;
+  font-size: 12px; font-weight: 600;
+  background: var(--aeres-surface); color: var(--aeres-text);
+  border-top: 1px solid var(--aeres-border);
+}
+.aeres-statusbar button:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+
+/* ========================================================
+   Cutie family (cutie-dark, cutie-light, cutie-paper, cutie-contrast)
+   Retro sticker look: ink outlines, hard offset shadows, pastel fills, Fredoka.
+   The whole workspace is ONE framed card; panels inside are split by ink lines,
+   like comic panels, so there are no floating cards and no double borders.
+   ======================================================== */
+
+.theme-cutie {
+  --aeres-line: var(--aeres-ink);
+  --aeres-pop-text: #000000;
+  --aeres-pop-shadow: 2px 2px 0 var(--aeres-ink);
+  --aeres-card-shadow: 4px 4px 0 var(--aeres-ink);
+  font-family: 'Quicksand Variable', 'Quicksand', 'Fredoka Variable', system-ui, sans-serif !important;
+}
+.theme-cutie body { background-color: var(--aeres-bg); background-image: none; }
+
+/* The soft Y2K grid behind the frame */
+.theme-cutie body::after {
   content: "";
   position: fixed;
   inset: 0;
-  background-image: 
-    linear-gradient(rgba(216, 180, 254, 0.035) 1.5px, transparent 1.5px),
-    linear-gradient(90deg, rgba(216, 180, 254, 0.035) 1.5px, transparent 1.5px);
+  background-image:
+    linear-gradient(rgba(216, 180, 254, 0.05) 1.5px, transparent 1.5px),
+    linear-gradient(90deg, rgba(216, 180, 254, 0.05) 1.5px, transparent 1.5px);
   background-size: 32px 32px;
   pointer-events: none;
   z-index: -1;
 }
+.theme-cutie-paper body::after, .theme-cutie-contrast body::after { display: none; }
 
-/* Subtle panel separation - Brutalist Cute Y2K style */
-.theme-cutie-dark .aeres-layout-sidebar,
-.theme-cutie-dark .aeres-layout-editor-canvas,
-.theme-cutie-dark .aeres-layout-right-panel,
-.theme-cutie-light .aeres-layout-sidebar,
-.theme-cutie-light .aeres-layout-editor-canvas,
-.theme-cutie-light .aeres-layout-right-panel {
-  border: 2.5px solid #000000 !important;
-  border-radius: 16px !important;
-  box-shadow: 3.5px 3.5px 0px #000000 !important;
-  margin: 5px !important;
-  background-color: var(--aeres-surface) !important;
+/* One frame around the workspace */
+.theme-cutie .aeres-workspace {
+  margin: 2px 8px 6px;
+  border: 2.5px solid var(--aeres-ink);
+  border-radius: 16px;
+  box-shadow: 3.5px 3.5px 0 var(--aeres-ink);
+  background: var(--aeres-surface);
+}
+.theme-cutie .aeres-workspace.is-zen { margin: 0; border: none; border-radius: 0; box-shadow: none; }
+
+/* Ink lines between the panels */
+.theme-cutie .aeres-dock { border-right: 2.5px solid var(--aeres-ink) !important; }
+.theme-cutie .aeres-layout-sidebar { border-right: 2.5px solid var(--aeres-ink) !important; background-color: var(--aeres-surface) !important; }
+.theme-cutie .aeres-layout-right-panel { border-left: 2.5px solid var(--aeres-ink) !important; background-color: var(--aeres-surface) !important; }
+.theme-cutie .aeres-layout-editor-canvas { background-color: var(--aeres-bg) !important; }
+.theme-cutie .aeres-terminal { border-top: 2.5px solid var(--aeres-ink) !important; background: var(--aeres-surface) !important; backdrop-filter: none !important; }
+
+/* Header strips: pastel, Fredoka, ink line below. Sentence case */
+.theme-cutie .aeres-strip {
+  border-bottom: 2.5px solid var(--aeres-ink);
+  font-family: 'Fredoka Variable', 'Fredoka', sans-serif;
+}
+.theme-cutie .aeres-layout-sidebar div.h-9.border-b,
+.theme-cutie .aeres-layout-sidebar div.h-8.border-b,
+.theme-cutie .aeres-layout-right-panel div.h-9.border-b,
+.theme-cutie .aeres-layout-right-panel div.h-8.border-b,
+.theme-cutie .aeres-layout-editor-canvas div.h-9.border-b,
+.theme-cutie .aeres-layout-editor-canvas div.h-8.border-b {
+  border-bottom: 2px solid var(--aeres-ink) !important;
+  font-family: 'Fredoka Variable', 'Fredoka', sans-serif;
+  font-weight: 700;
 }
 
-
-/* Panel Header styling */
-.theme-cutie-dark .h-9, 
-.theme-cutie-light .h-9,
-.theme-cutie-dark .h-8, 
-.theme-cutie-light .h-8 {
-  border-bottom: 2px solid #000000 !important;
-  font-family: 'Fredoka', sans-serif !important;
-  font-weight: 800 !important;
-  text-transform: uppercase !important;
-  letter-spacing: 0.06em !important;
-  font-size: 12px !important;
+/* Editor tabs: little cards with an ink edge; the open one is filled with the pop colour */
+.theme-cutie .aeres-tabbar { border-bottom: 2.5px solid var(--aeres-ink); }
+.theme-cutie .aeres-tab {
+  height: 32px;
+  border: 2px solid var(--aeres-ink);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  font-family: 'Fredoka Variable', 'Fredoka', sans-serif;
+  font-weight: 600;
 }
 
-.theme-cutie-dark .h-9, .theme-cutie-dark .h-8 {
-  background-color: #2a1f3d !important;
-  color: #fffdf9 !important;
-}
-.theme-cutie-light .h-9, .theme-cutie-light .h-8 {
-  background-color: #f5e6f0 !important;
-  color: #4a3060 !important;
-}
-
-/* Monaco tab cards styling */
-.theme-cutie-dark .flex.h-9.items-center.overflow-x-auto,
-.theme-cutie-light .flex.h-9.items-center.overflow-x-auto {
-  background-color: transparent !important;
-  border-bottom: 2px solid #000000 !important;
-  padding-left: 6px !important;
-  gap: 4px !important;
-}
-
-.theme-cutie-dark .flex.h-9.items-center.overflow-x-auto button,
-.theme-cutie-light .flex.h-9.items-center.overflow-x-auto button {
-  border: 2px solid #000000 !important;
-  border-bottom: none !important;
-  border-radius: 8px 8px 0 0 !important;
-  font-family: 'Fredoka', sans-serif !important;
-  font-weight: 700 !important;
-  font-size: 12px !important;
-  padding: 4px 14px !important;
-  margin-top: 3px !important;
-  transition: all 0.15s ease;
-  box-shadow: 2px 0px 0px rgba(0,0,0,0.1) !important;
-}
-
-/* Active tab style */
-.theme-cutie-dark .flex.h-9.items-center.overflow-x-auto button[class*="text-white"],
-.theme-cutie-dark .flex.h-9.items-center.overflow-x-auto button[class*="bg-slate-950"],
-.theme-cutie-dark .flex.h-9.items-center.overflow-x-auto button:hover {
-  background-color: var(--aeres-violet) !important;
-  color: #000000 !important;
-}
-
-.theme-cutie-light .flex.h-9.items-center.overflow-x-auto button[class*="text-white"],
-.theme-cutie-light .flex.h-9.items-center.overflow-x-auto button[class*="bg-slate-950"],
-.theme-cutie-light .flex.h-9.items-center.overflow-x-auto button:hover {
-  background-color: #ff8ba7 !important;
-  color: #000000 !important;
-}
-
-/* Cute Buttons - Brutalist Marshmallow */
-.theme-cutie-dark button.bg-aeres-violet,
-.theme-cutie-dark button.bg-\[\#7C3AED\],
-.theme-cutie-dark .btn-aeres,
-.theme-cutie-light button.bg-aeres-violet,
-.theme-cutie-light button.bg-\[\#7C3AED\],
-.theme-cutie-light .btn-aeres {
-  border: 2px solid #000000 !important;
-  box-shadow: 3px 3px 0px #000000 !important;
+/* Primary button: marshmallow pill with an ink outline */
+.theme-cutie button.bg-aeres-violet,
+.theme-cutie button.bg-\[\#7C3AED\],
+.theme-cutie .btn-aeres {
+  border: 2px solid var(--aeres-ink) !important;
+  box-shadow: 3px 3px 0 var(--aeres-ink) !important;
   border-radius: 9999px !important;
-  font-family: 'Fredoka', sans-serif !important;
-  font-weight: 800 !important;
-  text-transform: uppercase !important;
-  transition: all 0.15s ease !important;
-  cursor: pointer !important;
+  font-family: 'Fredoka Variable', 'Fredoka', sans-serif !important;
+  font-weight: 700 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  background-color: var(--aeres-pop) !important;
+  color: #000000 !important;
+  transition: transform 0.12s ease-out, box-shadow 0.12s ease-out !important;
+  cursor: pointer;
 }
-
-.theme-cutie-dark button[class*="bg-aeres-violet"]:hover,
-.theme-cutie-dark button[class*="bg-[#7C3AED]"]:hover,
-.theme-cutie-dark .btn-aeres:hover,
-.theme-cutie-light button[class*="bg-aeres-violet"]:hover,
-.theme-cutie-light button[class*="bg-[#7C3AED]"]:hover,
-.theme-cutie-light .btn-aeres:hover {
+.theme-cutie button.bg-aeres-violet:hover:not(:disabled),
+.theme-cutie button.bg-\[\#7C3AED\]:hover:not(:disabled),
+.theme-cutie .btn-aeres:hover:not(:disabled) {
   transform: translate(-1px, -1px) !important;
-  box-shadow: 4px 4px 0px #000000 !important;
+  box-shadow: 4px 4px 0 var(--aeres-ink) !important;
 }
-
-.theme-cutie-dark button[class*="bg-aeres-violet"]:active,
-.theme-cutie-dark button[class*="bg-[#7C3AED]"]:active,
-.theme-cutie-dark .btn-aeres:active,
-.theme-cutie-light button[class*="bg-aeres-violet"]:active,
-.theme-cutie-light button[class*="bg-[#7C3AED]"]:active,
-.theme-cutie-light .btn-aeres:active {
+.theme-cutie button.bg-aeres-violet:active:not(:disabled),
+.theme-cutie button.bg-\[\#7C3AED\]:active:not(:disabled),
+.theme-cutie .btn-aeres:active:not(:disabled) {
   transform: translate(2px, 2px) !important;
-  box-shadow: 1px 1px 0px #000000 !important;
+  box-shadow: 1px 1px 0 var(--aeres-ink) !important;
 }
 
-.theme-cutie-dark button.bg-aeres-violet,
-.theme-cutie-dark button.bg-\[\#7C3AED\],
-.theme-cutie-dark .btn-aeres {
-  background-color: var(--aeres-violet) !important;
-  color: #000000 !important;
-}
-
-.theme-cutie-light button.bg-aeres-violet,
-.theme-cutie-light button.bg-\[\#7C3AED\],
-.theme-cutie-light .btn-aeres {
-  background-color: #ff8ba7 !important;
-  color: #000000 !important;
-}
-
-/* Left Activity Bar - Clean container */
-.theme-cutie-dark .w-12.shrink-0,
-.theme-cutie-light .w-12.shrink-0 {
-  border: none !important;
-  border-right: 2px solid var(--aeres-border) !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  margin: 0 !important;
-  height: 100% !important;
-  background-color: var(--aeres-surface) !important;
-}
-
-.theme-cutie-dark .w-12.shrink-0 button,
-.theme-cutie-light .w-12.shrink-0 button {
-  border-radius: 6px !important;
-  margin: 2px 4px !important;
-  transition: all 0.2s ease !important;
-  border: none !important;
-  box-shadow: none !important;
-}
-
-.theme-cutie-dark .w-12.shrink-0 button[class*="text-[#7C3AED]"],
-.theme-cutie-dark .w-12.shrink-0 button[class*="bg-[#7C3AED]/10"] {
-  background-color: rgba(124, 58, 237, 0.15) !important;
-  color: #c084fc !important;
-  border: none !important;
-  box-shadow: none !important;
-}
-
-.theme-cutie-light .w-12.shrink-0 button[class*="text-[#7C3AED]"],
-.theme-cutie-light .w-12.shrink-0 button[class*="bg-[#7C3AED]/10"] {
-  background-color: rgba(168, 85, 247, 0.12) !important;
-  color: #7c3aed !important;
-  border: none !important;
-  box-shadow: none !important;
-}
-
-/* Custom speech bubbles inside RagChat */
-.theme-cutie-dark .rounded-lg.px-3.py-2\.5,
-.theme-cutie-light .rounded-lg.px-3.py-2\.5 {
-  border: 2px solid #000000 !important;
-  border-radius: 18px !important;
-  box-shadow: 3px 3px 0px #000000 !important;
-  font-weight: 600 !important;
-}
-
-/* User speech bubble */
-.theme-cutie-dark div[class*="bg-[#7C3AED]/15"],
-.theme-cutie-light div[class*="bg-[#7C3AED]/15"] {
-  background-color: rgba(192, 132, 252, 0.15) !important;
-  color: var(--aeres-text) !important;
-}
-
-/* Assistant speech bubble */
-.theme-cutie-dark div[class*="bg-emerald-950/20"],
-.theme-cutie-light div[class*="bg-emerald-950/20"] {
-  background-color: rgba(45, 212, 191, 0.1) !important;
-  color: var(--aeres-text) !important;
-}
-
-/* Input Fields */
-.theme-cutie-dark input[type="text"],
-.theme-cutie-light input[type="text"] {
-  border: 2px solid #000000 !important;
+/* Inputs: ink edge and a small shadow */
+.theme-cutie input[type="text"], .theme-cutie input[type="search"], .theme-cutie textarea {
+  border: 2px solid var(--aeres-ink) !important;
   border-radius: 12px !important;
   background-color: var(--aeres-bg) !important;
   color: var(--aeres-text) !important;
   font-weight: 600 !important;
-  padding-left: 12px !important;
-  box-shadow: 2px 2px 0px #000000 !important;
+  box-shadow: 2px 2px 0 var(--aeres-ink) !important;
+}
+.theme-cutie input[type="text"] { padding-left: 12px !important; }
+.theme-cutie input[type="text"]:focus, .theme-cutie textarea:focus { outline: 2px solid var(--aeres-focus); outline-offset: 2px; }
+.theme-cutie ::placeholder { color: var(--aeres-muted) !important; opacity: 1; font-style: normal; }
+
+/* Older chat bubbles in other panels */
+.theme-cutie .rounded-lg.px-3.py-2\.5 {
+  border: 2px solid var(--aeres-ink) !important;
+  border-radius: 16px !important;
+  box-shadow: 2px 2px 0 var(--aeres-ink) !important;
 }
 
-/* Custom scrollbars */
-.theme-cutie-dark ::-webkit-scrollbar,
-.theme-cutie-light ::-webkit-scrollbar {
-  width: 12px !important;
-  height: 12px !important;
-}
-
-.theme-cutie-dark ::-webkit-scrollbar-track,
-.theme-cutie-light ::-webkit-scrollbar-track {
-  background: var(--aeres-surface) !important;
-  border-left: 2px solid #000000 !important;
-}
-
-.theme-cutie-dark ::-webkit-scrollbar-thumb {
-  background: var(--aeres-violet) !important;
-  border: 2px solid #000000 !important;
+/* Chunky scrollbars: a pop-coloured pill with an ink edge */
+.theme-cutie ::-webkit-scrollbar { width: 12px !important; height: 12px !important; }
+.theme-cutie ::-webkit-scrollbar-track { background: var(--aeres-surface) !important; border-left: 2px solid var(--aeres-ink) !important; }
+.theme-cutie ::-webkit-scrollbar-thumb {
+  background: var(--aeres-pop) !important;
+  border: 2px solid var(--aeres-ink) !important;
   border-radius: 9999px !important;
-  box-shadow: 2px 2px 0px #000000 !important;
+}
+.theme-cutie ::-webkit-scrollbar-corner { background: var(--aeres-surface); }
+
+/* Status bar: a pink pill under the frame */
+.theme-cutie .aeres-statusbar {
+  margin: 0 8px 8px;
+  border: 2.5px solid var(--aeres-ink);
+  border-radius: 9999px;
+  box-shadow: 2px 2px 0 var(--aeres-ink);
+  background: var(--aeres-statusbar, #ffb3c1);
+  color: #000000;
 }
 
-.theme-cutie-light ::-webkit-scrollbar-thumb {
-  background: #ff8ba7 !important;
-   border: 2px solid #000000 !important;
-  border-radius: 9999px !important;
-  box-shadow: 2px 2px 0px #000000 !important;
+/* Text on an accent fill is always dark (lavender and pink are light colours) */
+.theme-cutie .bg-aeres-violet, .theme-cutie .hover\:bg-aeres-violet:hover, .theme-cutie .bg-aeres-pink, .theme-cutie .bg-\[\#7C3AED\],
+.theme-aeres .bg-aeres-violet, .theme-aeres .hover\:bg-aeres-violet:hover, .theme-aeres .bg-aeres-pink, .theme-aeres .bg-\[\#7C3AED\] {
+  color: #000000 !important;
 }
+
+.theme-cutie-dark ::selection, .theme-cutie-contrast ::selection { background: rgba(216, 180, 254, 0.35); }
+.theme-cutie-light ::selection, .theme-cutie-paper ::selection { background: rgba(126, 59, 208, 0.2); }
+
+/* Reduce motion (Settings, Accessibility, or the operating system) */
+.aeres-reduce-motion *, .aeres-reduce-motion *::before, .aeres-reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* ===== AI answers (classes come from utils/markdown.js) ===== */
+@layer components {
+  .aeres-md { font-size: 13.5px; line-height: 1.6; color: var(--aeres-text, inherit); container-type: inline-size; overflow-wrap: anywhere; }
+  .aeres-md > * + * { margin-top: 0.6rem; }
+  .aeres-md .md-p { margin: 0; }
+  .aeres-md .md-h { font-weight: 700; line-height: 1.3; margin-top: 0.9rem; }
+  .aeres-md .md-h2 { font-size: 16px; }
+  .aeres-md .md-h3 { font-size: 14.5px; }
+  /* Section headings of organised answers: a small sticker */
+  .aeres-md .md-h4 {
+    display: inline-block; font-size: 12.5px; padding: 1px 8px; border-radius: 6px;
+    background: var(--aeres-pop, #ffd6ec); color: var(--aeres-pop-text, #1a1a1a);
+    border: 1.5px solid var(--aeres-line, #1a1a1a); box-shadow: 2px 2px 0 var(--aeres-line, #1a1a1a);
+  }
+  .aeres-md .md-ul, .aeres-md .md-ol { margin: 0; padding-left: 1.35rem; }
+  .aeres-md .md-ul { list-style: disc; }
+  .aeres-md .md-ol { list-style: decimal; }
+  .aeres-md .md-li { margin: 0.2rem 0; padding-left: 0.15rem; }
+  .aeres-md .md-li::marker { font-weight: 700; color: var(--aeres-accent, currentColor); }
+  .aeres-md .md-li-nested { list-style: circle; }
+  .aeres-md .md-strong { font-weight: 700; }
+  .aeres-md .md-code {
+    font-family: 'JetBrains Mono', Consolas, monospace; font-size: 0.88em; padding: 0 4px; border-radius: 4px;
+    background: color-mix(in srgb, var(--aeres-line, #1a1a1a) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--aeres-line, #1a1a1a) 25%, transparent);
+  }
+  .aeres-md .md-pre {
+    position: relative; margin: 0; padding: 1.7rem 0.8rem 0.7rem; overflow-x: auto; border-radius: 8px;
+    background: #1e1b2e; color: #f4f1ff; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12.5px; line-height: 1.5;
+    border: 2px solid var(--aeres-line, #1a1a1a); box-shadow: 3px 3px 0 var(--aeres-line, #1a1a1a);
+  }
+  .aeres-md .md-pre code { background: none; border: 0; padding: 0; }
+  .aeres-md .md-pre-lang {
+    position: absolute; top: 4px; left: 8px; font-size: 11px; font-weight: 700; color: #c9bfff;
+  }
+  .aeres-md .md-copy {
+    position: absolute; top: 3px; right: 6px; font-size: 11px; font-weight: 700; padding: 0 8px; border-radius: 5px;
+    background: var(--aeres-pop, #ffd6ec); color: var(--aeres-pop-text, #1a1a1a); border: 1.5px solid #000;
+  }
+  .aeres-md .md-copy:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+  .aeres-md .md-quote {
+    margin: 0; padding: 0.3rem 0.7rem; border-left: 4px solid var(--aeres-accent, #a78bfa);
+    background: color-mix(in srgb, var(--aeres-accent, #a78bfa) 10%, transparent); border-radius: 0 6px 6px 0;
+  }
+  .aeres-md .md-table-wrap { overflow-x: auto; }
+  .aeres-md .md-table { border-collapse: collapse; font-size: 12.5px; border: 1.5px solid var(--aeres-line, #1a1a1a); }
+  .aeres-md .md-th, .aeres-md .md-td { padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--aeres-line, #1a1a1a) 45%, transparent); text-align: left; }
+  .aeres-md .md-th { font-weight: 700; background: color-mix(in srgb, var(--aeres-pop, #ffd6ec) 60%, transparent); }
+  .aeres-md .md-link { color: var(--aeres-accent, #7c3aed); text-decoration: underline; text-underline-offset: 2px; }
+  .aeres-md .md-hr { border: 0; border-top: 1.5px dashed color-mix(in srgb, var(--aeres-line, #1a1a1a) 40%, transparent); }
+  .aeres-md .md-think { font-size: 12.5px; opacity: 0.85; }
+  .aeres-md .md-think summary { cursor: pointer; font-weight: 600; }
+  .aeres-md .md-code { overflow-wrap: anywhere; }
+  .aeres-md .md-pre pre { overflow-wrap: normal; white-space: pre; }
+}
+
+/* Answers in the narrow side panel: tables turn into one small card per row, code is a bit smaller */
+@container (max-width: 520px) {
+  .aeres-md .md-table, .aeres-md .md-table tbody, .aeres-md .md-table tr, .aeres-md .md-td { display: block; width: 100%; }
+  .aeres-md .md-table { border: 0; }
+  .aeres-md .md-table thead { display: none; }
+  .aeres-md .md-table tr {
+    margin-bottom: 0.6rem; padding: 0.4rem 0.6rem; border-radius: 8px;
+    border: 1.5px solid var(--aeres-line, #1a1a1a); box-shadow: 2px 2px 0 var(--aeres-line, #1a1a1a);
+  }
+  .aeres-md .md-td { border: 0; padding: 0.2rem 0; }
+  .aeres-md .md-td + .md-td { border-top: 1px dashed color-mix(in srgb, var(--aeres-line, #1a1a1a) 30%, transparent); }
+  .aeres-md .md-td::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 700; opacity: 0.75; }
+  .aeres-md .md-td[data-label=""]::before { display: none; }
+  .aeres-md .md-pre { font-size: 12px; padding-left: 0.6rem; padding-right: 0.6rem; }
+  .aeres-md .md-ul, .aeres-md .md-ol { padding-left: 1.1rem; }
+}
+
+/* While a panel is resized: no text selection, and iframes do not swallow the pointer */
+body.aeres-resizing { cursor: col-resize !important; user-select: none !important; }
+body.aeres-resizing iframe { pointer-events: none; }
 
 /* Scrollbar hide utility */
 .scrollbar-hide::-webkit-scrollbar,

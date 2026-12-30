@@ -13,6 +13,7 @@ import re
 import urllib.request
 from typing import AsyncGenerator, Dict, List, Optional
 from app.agents.agent_memory import fit_history
+from app.agents.code_outline import outline_path
 from app.core.ai_provider import current_provider
 from app.rag_engine.ai_gateway import ai_tool_complete
 from app.rag_engine.ai_client import estimate_tokens, token_limit
@@ -34,7 +35,7 @@ AGENT_TOOLS = [
         "type": "function",
         "function": {
             "name": "read_file",
-            "description": "Read a file from the workspace before you change it. Long files come in parts: the answer says which start_line gives the next part.",
+            "description": "Read a file, or only lines start_line to end_line. Long files come in parts: the answer says which start_line gives the next part.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -45,9 +46,41 @@ AGENT_TOOLS = [
                     "start_line": {
                         "type": "integer",
                         "description": "First line to read. Default 1."
+                    },
+                    "end_line": {
+                        "type": "integer",
+                        "description": "Last line to read. Optional."
                     }
                 },
                 "required": ["file_path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "outline",
+            "description": "List the classes, functions and headings of a file, or of all code files in a folder, with line numbers. Much cheaper than read_file: use it first, then read only the lines you need.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Absolute path of a file or folder"}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_plan",
+            "description": "Save the plan for a task with several parts. It stays visible to you for the whole task, even when old steps are forgotten. Mark finished steps with [x].",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "steps": {"type": "string", "description": "One step per line, for example: [x] create index.html"}
+                },
+                "required": ["steps"]
             }
         }
     },
@@ -344,7 +377,9 @@ AGENT_SYSTEM_PROMPT = """You are Aeres, a careful senior software engineer worki
 
 How to work:
 - For a task with several parts, decide the steps first, then do them one at a time.
+- For a task with several parts, save the steps with update_plan and mark each one [x] when done.
 - Find files with search_code or list_directory. Never guess a path.
+- Look at code with outline first, then read only the lines you need (read_file start_line and end_line). Do not read whole files you do not need.
 - Read the part of a file you will change before you change it. In edit_file, `find` must be the exact text, with enough lines to match only once.
 - Prefer small edits to rewriting a file. Create a long new file in parts: write_file for the first part, then edit_file to add the rest.
 - Write complete, working code without placeholders. Follow the style of the project.
@@ -360,21 +395,41 @@ When everything is done, answer with a short summary: what you changed, how you 
 # Tool Execution (Server-side for read-only tools)
 # ──────────────────────────────────────────
 
-def execute_read_file(args: dict, root_path: str, max_chars: int = 12000) -> str:
-    """Read a file, or the part from start_line that fits in max_chars."""
+def _cut(text: str, size: int) -> str:
+    return text if len(text) <= size else text[:size].rsplit("\n", 1)[0] + "\n... (outline cut: search_code finds the rest)"
+
+
+def execute_read_file(args: dict, root_path: str, max_chars: int = 12000, outline_first: bool = False) -> str:
+    """Read a file, or the part from start_line (to end_line) that fits in max_chars.
+
+    With outline_first (keys with a small limit per minute), a file that does not fit whole
+    is answered with its outline and its first lines, so the agent reads only what it needs."""
     fp = args.get("file_path", "")
     try:
         fp = resolve_in_workspace(fp, root_path)
         with open(fp, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.read().split("\n")
+            text = f.read()
+        lines = text.split("\n")
+        asked_part = args.get("start_line") or args.get("end_line")
+        if outline_first and not asked_part and len(text) > max_chars:
+            from app.agents.code_outline import outline_text
+            outline = outline_text(text, fp)
+            if outline:
+                head = "\n".join(lines[:30])
+                return (f"[File: {fp}, {len(lines)} lines: too long to send whole. Outline with line numbers, "
+                        f"then lines 1-30. Read the part you need with start_line and end_line.]\n"
+                        + _cut("\n".join(outline), max_chars // 2) + f"\n\n[Lines 1-30]\n{head}")
         start = max(1, int(args.get("start_line") or 1))
         if start > len(lines):
             return f"Error: the file has only {len(lines)} lines"
+        last = min(len(lines), int(args.get("end_line") or len(lines)))
+        if last < start:
+            return f"Error: end_line {last} is before start_line {start}"
         end, size = start - 1, 0
-        while end < len(lines) and (end < start or size + len(lines[end]) < max_chars):
+        while end < last and (end < start or size + len(lines[end]) < max_chars):
             size += len(lines[end]) + 1
             end += 1
-        more = "" if end == len(lines) else f"\n[More lines follow. Use start_line={end + 1} to read on.]"
+        more = "" if end >= last else f"\n[More lines follow. Use start_line={end + 1} to read on.]"
         return f"[File: {fp}, lines {start}-{end} of {len(lines)}]\n" + "\n".join(lines[start - 1:end]) + more
     except FileNotFoundError:
         return f"Error: File not found: {fp}"
@@ -607,7 +662,34 @@ APPROVAL_TOOLS = {"write_file", "edit_file", "multi_edit_file", "run_command", "
 
 
 # Enough for coding. Used alone when the key allows few tokens per minute, because the list is sent every time
-CORE_TOOLS = {"read_file", "write_file", "edit_file", "search_code", "list_directory", "run_command", "run_in_terminal", "ask_user"}
+CORE_TOOLS = {"read_file", "outline", "update_plan", "write_file", "edit_file", "search_code", "list_directory",
+              "run_command", "run_in_terminal", "ask_user"}
+
+
+def compact_tools(tools: list) -> list:
+    """The same tools with short descriptions: the list is sent with every step."""
+    def first_sentence(text: str, size: int) -> str:
+        text = (text or "").strip()
+        cut = text.find(". ")
+        text = text[: cut + 1] if 0 < cut < size else text
+        return text if len(text) <= size else text[: size - 3].rstrip() + "..."
+
+    out = []
+    for tool in tools:
+        fn = tool["function"]
+        params = fn.get("parameters", {})
+        props = {name: {**spec, "description": first_sentence(spec.get("description", ""), 60)}
+                 if spec.get("description") else spec
+                 for name, spec in params.get("properties", {}).items()}
+        out.append({"type": "function", "function": {
+            **fn, "description": first_sentence(fn.get("description", ""), 160),
+            "parameters": {**params, "properties": props}}})
+    return out
+
+
+def with_plan(system: str, plan: str) -> str:
+    """The system prompt with the current plan: it is never cut from the history."""
+    return f"{system}\n\nYour plan for this task (keep it up to date with update_plan):\n{plan}" if plan else system
 
 
 def _log_line(tool: str, args: dict, result: str) -> str:
@@ -650,12 +732,17 @@ async def _agent_steps(
         for msg in conversation[-10:]:  # last 10 messages for context
             messages.append({"role": msg.get("role", "user"), "content": msg.get("content", "")})
     
+    # Keys with a small limit per minute get less extra text: it is sent again with every step
+    first_limit = token_limit(current_provider().model)
+    lean = bool(first_limit and first_limit < 15000)
+
     # Build the user message with context
     user_msg = instruction
     if file_path:
         user_msg += f"\n\n[Active file: {file_path}]"
     if context:
-        user_msg += f"\n\n[File content preview (first 2000 chars)]:\n{context[:2000]}"
+        preview = 800 if lean else 2000
+        user_msg += f"\n\n[File content preview (first {preview} chars)]:\n{context[:preview]}"
     user_msg += f"\n\n[Workspace root: {root_path}]"
     
     # Load persisted context notes from .aeres/context/
@@ -666,7 +753,7 @@ async def _agent_steps(
             if f.endswith('.md'):
                 try:
                     with open(os.path.join(context_dir, f), 'r', encoding='utf-8') as fh:
-                        notes.append(f"### {f[:-3]}\n{fh.read()[:500]}")
+                        notes.append(f"### {f[:-3]}\n{fh.read()[:300 if lean else 500]}")
                 except:
                     pass
         if notes:
@@ -675,7 +762,7 @@ async def _agent_steps(
     # Add RAG context
     try:
         # The first call loads a large model: start without these notes rather than keep the user waiting
-        rag_results = await asyncio.wait_for(asyncio.to_thread(query_relevant_fix, instruction, n_results=2), 6)
+        rag_results = [] if lean else await asyncio.wait_for(asyncio.to_thread(query_relevant_fix, instruction, n_results=2), 6)
         if rag_results:
             rag_context = "\n".join([r["document"][:300] for r in rag_results])
             user_msg += f"\n\n[Related documentation]:\n{rag_context}"
@@ -700,6 +787,7 @@ async def _agent_steps(
     request = messages[task]
     log = []  # one line for every finished step
     calls_seen = {}
+    plan = ""  # set by update_plan, kept in the system prompt
 
     yield {"type": "thinking", "content": "Understanding your request..."}
     
@@ -722,8 +810,9 @@ async def _agent_steps(
 
         limit = token_limit(model)
         small = bool(limit and limit < 15000)
-        tools = [t for t in AGENT_TOOLS if not small or t["function"]["name"] in CORE_TOOLS]
+        tools = compact_tools([t for t in AGENT_TOOLS if t["function"]["name"] in CORE_TOOLS]) if small else AGENT_TOOLS
         result_chars = 4000 if small else 12000
+        messages[0] = {"role": "system", "content": with_plan(AGENT_SYSTEM_PROMPT, plan)}
         # Leave part of the limit for the answer, which can contain a whole file
         fit_history(messages, task, log, (limit * 6 // 10 if limit else 60000) - estimate_tokens(tools))
         task = next(i for i, m in enumerate(messages) if m is request)
@@ -795,7 +884,18 @@ async def _agent_steps(
                 result = ""
                 
                 if tool_name == "read_file":
-                    result = await asyncio.to_thread(execute_read_file, tool_args, root_path, result_chars)
+                    result = await asyncio.to_thread(execute_read_file, tool_args, root_path, result_chars, small)
+
+                elif tool_name == "outline":
+                    try:
+                        target = resolve_in_workspace(tool_args.get("path") or root_path, root_path)
+                        result = await asyncio.to_thread(outline_path, target, result_chars)
+                    except (PermissionError, OSError) as e:
+                        result = f"Error: {e}"
+
+                elif tool_name == "update_plan":
+                    plan = str(tool_args.get("steps", "")).strip()[:1500]
+                    result = "Plan saved. It stays in your instructions; mark steps [x] with update_plan as you finish them."
                     
                 elif tool_name == "search_code":
                     result = await asyncio.to_thread(execute_search_code, tool_args, root_path)
@@ -890,6 +990,7 @@ async def _agent_steps(
                     plan_dir = os.path.join(root_path, ".aeres", "plans")
                     os.makedirs(plan_dir, exist_ok=True)
                     plan_path = os.path.join(plan_dir, f"{slug}.md")
+                    plan = f"{title}\n{content}"[:1500]  # also kept in the instructions for the rest of the task
                     with open(plan_path, 'w', encoding='utf-8') as fh:
                         fh.write(f"# {title}\n\n{content}")
                     yield {

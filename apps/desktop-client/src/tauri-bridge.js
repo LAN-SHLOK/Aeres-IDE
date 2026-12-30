@@ -8,6 +8,7 @@ import { isTrusted } from './utils/trust.js'
 // Cache platform info synchronously at load time
 let _isMac = false
 let _platform = 'windows'
+let terminalProfiles = null // promise of the detected terminal profiles
 try {
   _isMac = osType() === 'macos'
   _platform = osPlatform()
@@ -29,6 +30,8 @@ window.fetch = async (input, init) => {
   const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined))
   if (sessionToken) headers.set('x-aeres-token', sessionToken)
   if (isAiCall(path)) for (const [name, value] of Object.entries(currentAiHeaders())) headers.set(name, value)
+  // Whose AI usage the backend counts: the signed-in email, else 'local'
+  if (path.startsWith('/api/')) headers.set('x-aeres-profile', encodeURIComponent(localStorage.getItem('aeres-email') || 'local'))
   return plainFetch(input, { ...init, headers })
 }
 
@@ -216,6 +219,15 @@ window.electron = {
       : window.electron.secrets.set('ai', JSON.stringify({ ...readAiKeys(), groq: undefined, [provider]: key || undefined }))),
     models: () => fetchProxy('/api/ai/models'),
     test: () => fetchProxy('/api/ai/test'),
+  },
+
+  // AI usage per model for the signed-in profile (graphs and limit warnings)
+  usage: {
+    get: (days = 30) => fetchProxy(`/api/usage?days=${encodeURIComponent(days)}`),
+    state: () => fetchProxy('/api/usage/state'),
+    setLimit: ({ provider, model, daily_tokens = null, daily_requests = null }) =>
+      fetchProxy('/api/usage/limits', 'PUT', { provider, model, daily_tokens, daily_requests }),
+    clear: () => fetchProxy('/api/usage', 'DELETE'),
   },
 
   secrets: {
@@ -484,7 +496,7 @@ window.electron = {
   terminal: {
     create: async (opts) => {
       try {
-        return await invoke('create_terminal', { cwd: opts?.cwd || null, shell: opts?.shell || null, python: opts?.env?.path || null })
+        return await invoke('create_terminal', { cwd: opts?.cwd || null, shell: opts?.shell || null, python: opts?.env?.path || null, profile: opts?.profile || null })
       } catch (e) {
         console.error('[terminal.create] Error:', e)
         throw e
@@ -535,6 +547,17 @@ window.electron = {
         stopped = true
         ready.then((offs) => offs.forEach((off) => off?.()))
       }
+    },
+    /** The terminals this computer has: [{ id, name, shell, args, kind, available }]. Looked for once. */
+    profiles: () => {
+      terminalProfiles ||= invoke('list_terminal_profiles').catch((e) => {
+        console.warn('[terminal.profiles]', e)
+        terminalProfiles = null // try again next time
+        return _platform === 'windows'
+          ? [{ id: 'powershell', name: 'PowerShell', kind: 'windows', available: true }, { id: 'cmd', name: 'Command Prompt', kind: 'windows', available: true }]
+          : [{ id: 'bash', name: 'bash', kind: 'unix', available: true }]
+      })
+      return terminalProfiles
     },
     getAvailableShells: async () => {
       if (_platform === 'windows') {
@@ -716,8 +739,8 @@ window.electron = {
     resolvePath: resolveAgentPath,
     agentEdit: async (opts) => await fetchProxy('/api/rag/agent-edit', 'POST', opts),
     // `signal` stops the answer (Interrupt, Clear)
-    query: async (question, context, { rootPath, history, images, signal } = {}) =>
-      await fetchProxy('/api/rag/query', 'POST', { question, context, root_path: rootPath || null, history: history || [], images: images || [] }, 5, {}, signal),
+    query: async (question, context, { rootPath, history, images, signal, answerStyle } = {}) =>
+      await fetchProxy('/api/rag/query', 'POST', { question, context, root_path: rootPath || null, history: history || [], images: images || [], answer_style: answerStyle || 'organised' }, 5, {}, signal),
     autocomplete: async ({ filePath, ...opts }) => await fetchProxy('/api/rag/autocomplete', 'POST', { ...opts, file_path: filePath || '' }),
     interrupt: () => agentAbort?.abort(),
     onAgentStep: (cb) => {

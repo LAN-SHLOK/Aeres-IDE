@@ -662,6 +662,46 @@ async fn path_exists(path: String) -> Result<bool, String> {
     Ok(std::path::Path::new(&path).exists())
 }
 
+/// The window to bring back when Aeres is started again: the first one, else the first still open.
+fn window_to_restore(labels: &[String]) -> Option<String> {
+    labels.iter().find(|l| l.as_str() == "main").or_else(|| {
+        let mut sorted: Vec<&String> = labels.iter().collect();
+        sorted.sort();
+        sorted.into_iter().next()
+    }).cloned()
+}
+
+/// Folders where the backend keeps settings, the code index and downloaded models (see config.py).
+fn user_data_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if cfg!(windows) {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            dirs.push(std::path::PathBuf::from(local).join("Aeres").join("AeresIDE"));
+        }
+    } else if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+        if cfg!(target_os = "macos") {
+            dirs.push(home.join("Library").join("Application Support").join("AeresIDE"));
+        } else {
+            dirs.push(home.join(".local").join("share").join("AeresIDE"));
+            dirs.push(home.join(".config").join("AeresIDE"));
+        }
+    }
+    dirs
+}
+
+/// `aeres-ide --clear-user-data`: the uninstaller runs it when "Delete the application data" is
+/// ticked, so the code index and the saved keys go too (REL-34).
+pub fn clear_user_data() {
+    secrets::forget_all();
+    for dir in user_data_dirs() {
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Some(parent) = dir.parent().filter(|p| p.ends_with("Aeres")) {
+            let _ = std::fs::remove_dir(parent); // only when empty
+        }
+    }
+    let _ = std::fs::remove_file(std::env::temp_dir().join("aeres_sidecar.log"));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -670,7 +710,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
+            // Any open window comes back: the first one may already be closed (UI-36)
+            let windows = app.webview_windows();
+            let labels: Vec<String> = windows.keys().cloned().collect();
+            if let Some(window) = window_to_restore(&labels).and_then(|label| windows.get(&label)) {
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
@@ -773,6 +816,8 @@ pub fn run() {
                 cmd.env("BACKEND_PORT", "0")
                     .env("PYTHONUNBUFFERED", "1")
                     .env("AERES_SESSION_TOKEN", SESSION_TOKEN.as_str())
+                    // The backend watches this process and stops when it ends, also after a crash (RUN-27)
+                    .env("AERES_PARENT_PID", std::process::id().to_string())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped());
 
@@ -834,7 +879,7 @@ pub fn run() {
         })
 
         .invoke_handler(tauri::generate_handler![
-            get_backend_port, get_backend_token, get_tree, terminal::create_terminal,
+            get_backend_port, get_backend_token, get_tree, terminal::create_terminal, terminal::list_terminal_profiles,
             terminal::attach_terminal, terminal::write_terminal, terminal::resize_terminal, terminal::kill_terminal,
             debug_launch, debug_stop, debug_evaluate, files::search_in_project, watch_project,
             files::read_file, files::write_file, create_folder, files::delete_path, files::copy_path, files::open_path, rename_path, path_exists,
@@ -843,6 +888,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| match event {
+            tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => {
+                terminal::kill_for_window(&label); // RUN-34
+            }
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
                 kill_sidecar_process(app_handle);
                 terminal::kill_all();
@@ -858,7 +906,15 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{eslint_dir, go_errors, node_syntax_error, redact_secrets};
+    use super::{eslint_dir, go_errors, node_syntax_error, redact_secrets, window_to_restore};
+
+    #[test]
+    fn starting_again_brings_back_a_window_even_when_the_first_is_closed() {
+        let labels = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(window_to_restore(&labels(&["main-b", "main", "main-a"])), Some("main".into()));
+        assert_eq!(window_to_restore(&labels(&["main-b", "main-a"])), Some("main-a".into()));
+        assert_eq!(window_to_restore(&[]), None);
+    }
 
     #[test]
     fn node_check_shows_the_real_message_and_line() {

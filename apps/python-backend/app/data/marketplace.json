@@ -2,7 +2,7 @@
   {
     "id": "docker",
     "name": "Docker",
-    "desc": "Generate a Dockerfile and .dockerignore for Node.js or Python projects",
+    "desc": "Run it to create a Dockerfile and .dockerignore for a Node.js or Python project. Existing files are kept.",
     "author": "Aeres",
     "popular": true,
     "main_code": "module.exports = {\n  run: async (context, api) => {\n    const root = api.workspace.getRootPath()\n    if (!root) return api.log('Docker: open a folder first.')\n    const has = (f) => api.fs.exists(root + '/' + f)\n    const write = async (name, text) => {\n      if (await has(name)) return api.log('Docker: ' + name + ' already exists, left unchanged.')\n      await api.fs.writeFile(root + '/' + name, text)\n      api.showNotification('Docker: created ' + name)\n    }\n    if (await has('package.json')) {\n      let scripts = {}\n      try { scripts = JSON.parse(await api.fs.readFile(root + '/package.json')).scripts || {} } catch (e) {}\n      const start = scripts.start ? 'start' : 'dev'\n      const build = scripts.build ? 'RUN npm run build\\n' : ''\n      await write('Dockerfile', 'FROM node:22-alpine\\nWORKDIR /app\\nCOPY package*.json ./\\nRUN npm install\\nCOPY . .\\n' + build + 'EXPOSE 3000\\nCMD [\"npm\", \"run\", \"' + start + '\"]\\n')\n    } else if (await has('requirements.txt')) {\n      const entry = (await has('main.py')) ? 'main.py' : 'app.py'\n      await write('Dockerfile', 'FROM python:3.12-slim\\nWORKDIR /app\\nCOPY requirements.txt .\\nRUN pip install --no-cache-dir -r requirements.txt\\nCOPY . .\\nCMD [\"python\", \"' + entry + '\"]\\n')\n    } else {\n      return api.log('Docker: no package.json or requirements.txt found in this folder.')\n    }\n    await write('.dockerignore', 'node_modules\\n.git\\n.env\\n.env.*\\nvenv\\n.venv\\n__pycache__\\ndist\\nbuild\\n')\n  }\n}\n"
@@ -10,7 +10,7 @@
   {
     "id": "tailwindcss",
     "name": "Tailwind CSS",
-    "desc": "Generate a Tailwind CSS v3 config for your project",
+    "desc": "Run it to create tailwind.config.cjs (Tailwind CSS v3). An existing config is kept.",
     "author": "Aeres",
     "popular": true,
     "main_code": "module.exports = {\n  run: async (context, api) => {\n    const root = api.workspace.getRootPath()\n    if (!root) return api.log('Tailwind: open a folder first.')\n    for (const f of ['tailwind.config.js', 'tailwind.config.cjs', 'tailwind.config.mjs', 'tailwind.config.ts']) {\n      if (await api.fs.exists(root + '/' + f)) return api.log('Tailwind: ' + f + ' already exists, left unchanged.')\n    }\n    await api.fs.writeFile(root + '/tailwind.config.cjs', \"/** @type {import('tailwindcss').Config} */\\nmodule.exports = {\\n  content: ['./index.html', './src/**/*.{html,js,jsx,ts,tsx,vue,svelte}'],\\n  theme: { extend: {} },\\n  plugins: [],\\n}\\n\")\n    api.showNotification('Tailwind: created tailwind.config.cjs. Next, run: npm install -D tailwindcss@3 postcss autoprefixer')\n  }\n}\n"
@@ -18,25 +18,49 @@
   {
     "id": "vim-mode",
     "name": "Vim Mode",
-    "desc": "Vim keybindings in the code editor",
+    "desc": "Vim keys in the code editor while this extension is enabled.",
     "author": "Aeres",
     "popular": true,
-    "main_code": "module.exports = {\n  run: async (context, api) => api.log(\"Vim Mode is active in the editor while this extension is enabled.\")\n}\n"
+    "main_code": "module.exports = {\n  activate: (context, api) => api.log('Vim Mode: on. The editor now uses Vim keys. Disable this extension to turn them off.'),\n  run: async (context, api) => api.log('Vim Mode: the editor uses Vim keys while this extension is enabled.')\n}\n"
   },
   {
     "id": "gitlens-elite",
     "name": "Git Blame",
-    "desc": "Show who last changed the current line",
+    "desc": "Shows who last changed the current line, and when, beside the line. Needs a Git repository.",
     "author": "Aeres",
     "popular": false,
-    "main_code": "module.exports = {\n  run: async (context, api) => api.log(\"Git Blame is shown beside the current line while this extension is enabled.\")\n}\n"
+    "main_code": "module.exports = {\n  activate: (context, api) => api.log('Git Blame: on. Click a line to see who last changed it.'),\n  run: async (context, api) => api.log('Git Blame: the author of the current line is shown beside it while this extension is enabled.')\n}\n"
   },
   {
     "id": "prettier-formatter",
-    "name": "Trim Whitespace",
-    "desc": "Remove trailing whitespace when you save with Ctrl+S",
+    "name": "Trim trailing spaces on save",
+    "desc": "Removes spaces and tabs at the end of each line when you save a file. It does not reformat code.",
     "author": "Aeres",
     "popular": false,
-    "main_code": "module.exports = {\n  run: async (context, api) => api.log(\"Trailing whitespace is trimmed on save.\")\n}\n"
+    "main_code": "module.exports = {\n  activate: (context, api) => api.log('Trim trailing spaces on save: on. Spaces at the end of lines are removed when you save.'),\n  run: async (context, api) => api.log('Trim trailing spaces on save: spaces at the end of lines are removed each time you save.')\n}\n"
+  },
+  {
+    "id": "editorconfig",
+    "name": "EditorConfig",
+    "desc": "Run it to create a .editorconfig file: UTF-8, spaces, 2-space indent (4 for Python), newline at the end. An existing file is kept.",
+    "author": "Aeres",
+    "popular": false,
+    "main_code": "module.exports = {\n  run: async (context, api) => {\n  const root = api.workspace.getRootPath()\n  if (!root) return api.log('EditorConfig: open a folder first.')\n  const path = (f) => root.replace(/\\\\/g, '/') + '/' + f\n  const create = async (name, text) => {\n    if (await api.fs.exists(path(name))) return api.log('EditorConfig: ' + name + ' already exists, left unchanged.')\n    await api.fs.writeFile(path(name), text)\n    api.showNotification('EditorConfig: created ' + name)\n  }\n    await create('.editorconfig', 'root = true\\n\\n[*]\\ncharset = utf-8\\nend_of_line = lf\\nindent_style = space\\nindent_size = 2\\ninsert_final_newline = true\\ntrim_trailing_whitespace = true\\n\\n[*.py]\\nindent_size = 4\\n\\n[*.md]\\ntrim_trailing_whitespace = false\\n\\n[Makefile]\\nindent_style = tab\\n')\n  }\n}\n"
+  },
+  {
+    "id": "python-starter",
+    "name": "Python starter",
+    "desc": "Run it to create main.py, requirements.txt and a Python .gitignore. Files that already exist are kept.",
+    "author": "Aeres",
+    "popular": false,
+    "main_code": "module.exports = {\n  run: async (context, api) => {\n  const root = api.workspace.getRootPath()\n  if (!root) return api.log('Python starter: open a folder first.')\n  const path = (f) => root.replace(/\\\\/g, '/') + '/' + f\n  const create = async (name, text) => {\n    if (await api.fs.exists(path(name))) return api.log('Python starter: ' + name + ' already exists, left unchanged.')\n    await api.fs.writeFile(path(name), text)\n    api.showNotification('Python starter: created ' + name)\n  }\n    await create('main.py', 'def main():\\n    print(\"Hello from Python!\")\\n\\n\\nif __name__ == \"__main__\":\\n    main()\\n')\n    await create('requirements.txt', '# One package per line, for example:\\n# requests==2.32.3\\n')\n    if (await api.fs.exists(path('.gitignore'))) return api.log('Python starter: .gitignore already exists, left unchanged. Use \"Suggest .gitignore rules\" in the Git panel to add Python rules.')\n    await create('.gitignore', 'venv/\\n.venv/\\n__pycache__/\\n*.pyc\\n.pytest_cache/\\n*.egg-info/\\ndist/\\nbuild/\\n.env\\n')\n  }\n}\n"
+  },
+  {
+    "id": "license-mit",
+    "name": "License (MIT)",
+    "desc": "Run it to create a LICENSE file with the MIT license and this year. Replace \"Your Name\" with your name. An existing LICENSE is kept.",
+    "author": "Aeres",
+    "popular": false,
+    "main_code": "module.exports = {\n  run: async (context, api) => {\n  const root = api.workspace.getRootPath()\n  if (!root) return api.log('License (MIT): open a folder first.')\n  const path = (f) => root.replace(/\\\\/g, '/') + '/' + f\n  const create = async (name, text) => {\n    if (await api.fs.exists(path(name))) return api.log('License (MIT): ' + name + ' already exists, left unchanged.')\n    await api.fs.writeFile(path(name), text)\n    api.showNotification('License (MIT): created ' + name)\n  }\n    for (const f of ['LICENSE', 'LICENSE.md', 'LICENSE.txt']) {\n      if (await api.fs.exists(path(f))) return api.log('License (MIT): ' + f + ' already exists, left unchanged.')\n    }\n    await create('LICENSE', 'MIT License\\n\\nCopyright (c) ' + new Date().getFullYear() + ' Your Name\\n\\nPermission is hereby granted, free of charge, to any person obtaining a copy\\nof this software and associated documentation files (the \"Software\"), to deal\\nin the Software without restriction, including without limitation the rights\\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\\ncopies of the Software, and to permit persons to whom the Software is\\nfurnished to do so, subject to the following conditions:\\n\\nThe above copyright notice and this permission notice shall be included in all\\ncopies or substantial portions of the Software.\\n\\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\\nSOFTWARE.\\n')\n    api.log('License (MIT): open LICENSE and replace \"Your Name\" with your name.')\n  }\n}\n"
   }
 ]

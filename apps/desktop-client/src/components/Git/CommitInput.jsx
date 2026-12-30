@@ -61,10 +61,10 @@ export default function CommitInput({ onCommit, isLoading }) {
         </button>
       </div>
 
-      {error && <div className="text-[11px] text-red-400">{error}</div>}
+      {error && <div className="text-[12px] text-red-400">{error}</div>}
 
       <div className="flex items-center justify-between">
-        <label className="flex items-center gap-1.5 text-[11px] text-aeres-muted cursor-pointer select-none">
+        <label className="flex items-center gap-1.5 text-[12px] text-aeres-muted cursor-pointer select-none">
           <input
             type="checkbox"
             checked={amend}
@@ -79,7 +79,7 @@ export default function CommitInput({ onCommit, isLoading }) {
           type="button"
           onClick={handleSubmit}
           disabled={isLoading || (!message.trim() && !amend)}
-          className="flex items-center gap-1.5 px-3 py-1 rounded bg-aeres-violet text-white text-[11px] font-bold uppercase tracking-wider hover:opacity-90 disabled:opacity-40 transition"
+          className="flex items-center gap-1.5 px-3 py-1 rounded bg-aeres-violet text-white text-[12px] font-bold hover:opacity-90 disabled:opacity-40 transition"
         >
           {isLoading ? (
             <svg className="animate-spin" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">

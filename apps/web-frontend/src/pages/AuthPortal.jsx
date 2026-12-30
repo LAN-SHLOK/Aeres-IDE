@@ -1,4 +1,4 @@
-import { SignIn, useAuth, useUser } from '@clerk/clerk-react'
+import { SignIn, SignUp, useAuth, useUser } from '@clerk/clerk-react'
 import { useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -16,6 +16,12 @@ export default function AuthPortal() {
 
   const source = params.get('source')
   const redirectParam = params.get('redirect')
+  // The sign-up link used to point at /auth#sign-up, which showed the sign-in form again, so nobody
+  // could make an account with email (REL-30). Sign-up now has its own mode and keeps source=ide.
+  const signingUp = params.get('mode') === 'sign-up'
+  const keep = source ? `source=${encodeURIComponent(source)}` : ''
+  const signUpUrl = `/auth?mode=sign-up${keep ? `&${keep}` : ''}`
+  const signInUrl = `/auth${keep ? `?${keep}` : ''}`
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn || redirected.current) return
@@ -46,6 +52,59 @@ export default function AuthPortal() {
 
     handle()
   }, [isLoaded, isSignedIn, userLoaded, params, navigate, getToken, user])
+
+  const ideReturn = source === 'ide' ? '/auth?source=ide' : undefined
+  const clerkProps = {
+    forceRedirectUrl: ideReturn,
+    signUpForceRedirectUrl: ideReturn,
+    fallbackRedirectUrl: ideReturn,
+    signUpFallbackRedirectUrl: ideReturn,
+    appearance: {
+      variables: {
+        colorPrimary: '#ff8ba7',
+        colorBackground: '#13141f',
+        colorText: '#fffdf9',
+        colorInputText: '#fffdf9',
+        colorInputBackground: '#09090e',
+        colorTextSecondary: '#7a748c',
+        borderRadius: '24px',
+      },
+      elements: {
+        card: { 
+          boxShadow: '6px 6px 0px #000000', 
+          border: '4px solid #000000',
+          background: '#13141f',
+        },
+        headerTitle: { fontFamily: 'Fredoka, sans-serif', fontWeight: '800', color: '#ffffff' },
+        socialButtonsBlockButton: {
+          background: '#1b1c2b',
+          border: '2px solid #000000',
+          boxShadow: '1.5px 1.5px 0px #000000',
+          color: '#fffdf9',
+          '&:hover': {
+            background: '#ff8ba7',
+            color: '#000000'
+          }
+        },
+        socialButtonsBlockButtonText: {
+          color: '#fffdf9',
+          fontWeight: '800'
+        },
+        dividerLine: { background: '#000000', height: '2px' },
+        dividerText: { color: '#fffdf9', fontWeight: '800' },
+        formFieldLabel: { color: '#fffdf9', fontWeight: '800' },
+        formFieldInput: {
+          border: '2px solid #000000',
+          boxShadow: 'inset 2px 2px 5px rgba(0, 0, 0, 0.05)',
+          color: '#fffdf9',
+          '&:focus': {
+            borderColor: '#ff8ba7',
+          }
+        },
+        footerActionLink: { color: '#ff8ba7', '&:hover': { color: '#ff7090' } }
+      },
+    },
+  }
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#09090e] px-6 py-12 relative overflow-hidden text-[#fffdf9]">
@@ -96,59 +155,19 @@ export default function AuthPortal() {
             </div>
           </div>
         ) : (
-          <SignIn
-            forceRedirectUrl={source === 'ide' ? '/auth?source=ide' : undefined}
-            signUpForceRedirectUrl={source === 'ide' ? '/auth?source=ide' : undefined}
-            fallbackRedirectUrl={source === 'ide' ? '/auth?source=ide' : undefined}
-            signUpFallbackRedirectUrl={source === 'ide' ? '/auth?source=ide' : undefined}
-            appearance={{
-              variables: {
-                colorPrimary: '#ff8ba7',
-                colorBackground: '#13141f',
-                colorText: '#fffdf9',
-                colorInputText: '#fffdf9',
-                colorInputBackground: '#09090e',
-                colorTextSecondary: '#7a748c',
-                borderRadius: '24px',
-              },
-              elements: {
-                card: { 
-                  boxShadow: '6px 6px 0px #000000', 
-                  border: '4px solid #000000',
-                  background: '#13141f',
-                },
-                headerTitle: { fontFamily: 'Fredoka, sans-serif', fontWeight: '800', color: '#ffffff' },
-                socialButtonsBlockButton: {
-                  background: '#1b1c2b',
-                  border: '2px solid #000000',
-                  boxShadow: '1.5px 1.5px 0px #000000',
-                  color: '#fffdf9',
-                  '&:hover': {
-                    background: '#ff8ba7',
-                    color: '#000000'
-                  }
-                },
-                socialButtonsBlockButtonText: {
-                  color: '#fffdf9',
-                  fontWeight: '800'
-                },
-                dividerLine: { background: '#000000', height: '2px' },
-                dividerText: { color: '#fffdf9', fontWeight: '800' },
-                formFieldLabel: { color: '#fffdf9', fontWeight: '800' },
-                formFieldInput: {
-                  border: '2px solid #000000',
-                  boxShadow: 'inset 2px 2px 5px rgba(0, 0, 0, 0.05)',
-                  color: '#fffdf9',
-                  '&:focus': {
-                    borderColor: '#ff8ba7',
-                  }
-                },
-                footerActionLink: { color: '#ff8ba7', '&:hover': { color: '#ff7090' } }
-              },
-            }}
-            routing="hash"
-            signUpUrl="/auth#sign-up"
-          />
+          signingUp ? (
+            <SignUp
+              {...clerkProps}
+              routing="hash"
+              signInUrl={signInUrl}
+            />
+          ) : (
+            <SignIn
+              {...clerkProps}
+              routing="hash"
+              signUpUrl={signUpUrl}
+            />
+          )
         )}
       </div>
     </div>

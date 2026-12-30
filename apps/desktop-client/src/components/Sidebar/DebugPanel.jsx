@@ -118,10 +118,10 @@ export default function DebugPanel() {
       {/* Header with language + framework info */}
       <div className="p-3 border-b border-aeres-border bg-aeres-surface/40">
         <div className="flex justify-between items-center mb-2">
-          <h3 className="text-xs font-bold text-white uppercase tracking-wider">Run & Debug</h3>
+          <h3 className="text-xs font-bold text-white ">Run & Debug</h3>
           <div className="flex gap-1">
-            <span className="text-[11px] font-mono bg-aeres-violet/20 text-aeres-violet border border-aeres-violet/30 px-1.5 py-0.5 rounded">{lang}</span>
-            <span className="text-[11px] font-mono bg-aeres-surface text-aeres-muted border border-aeres-border px-1.5 py-0.5 rounded">{testFramework}</span>
+            <span className="text-[12px] font-mono bg-aeres-violet/20 text-aeres-violet border border-aeres-violet/30 px-1.5 py-0.5 rounded">{lang}</span>
+            <span className="text-[12px] font-mono bg-aeres-surface text-aeres-muted border border-aeres-border px-1.5 py-0.5 rounded">{testFramework}</span>
           </div>
         </div>
 
@@ -132,7 +132,7 @@ export default function DebugPanel() {
             onClick={handleRunInTerminal}
             disabled={isActive}
             title={`Run ${activeTab.name} in terminal`}
-            className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[11px] font-bold bg-emerald-900/30 hover:bg-emerald-700 text-emerald-400 hover:text-white border border-emerald-800/40 transition-colors rounded disabled:opacity-40"
+            className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[12px] font-bold bg-emerald-900/30 hover:bg-emerald-700 text-emerald-400 hover:text-white border border-emerald-800/40 transition-colors rounded disabled:opacity-40"
           >
             {activeAction === 'run' ? (
               <><Loader size={10} className="animate-spin" /> Running...</>
@@ -146,7 +146,7 @@ export default function DebugPanel() {
             onClick={isDebugging ? stopDebugging : handleLaunch}
             disabled={!isDebugging && (!canDebug || activeAction !== null)}
             title={isDebugging ? 'Stop debug session' : canDebug ? `Debug ${activeTab.name}` : 'Debugging works for Python files only'}
-            className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[11px] font-bold border transition-colors rounded disabled:opacity-40 ${
+            className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[12px] font-bold border transition-colors rounded disabled:opacity-40 ${
               isDebugging
                 ? 'bg-red-900/40 hover:bg-red-700 text-red-400 hover:text-white border-red-800/40'
                 : 'bg-aeres-violet/20 hover:bg-aeres-violet text-aeres-violet hover:text-white border-aeres-violet/30'
@@ -163,7 +163,7 @@ export default function DebugPanel() {
             onClick={handleRunTests}
             disabled={isActive}
             title={`Run tests using ${testFramework}`}
-            className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[11px] font-bold bg-amber-900/30 hover:bg-amber-700 text-amber-400 hover:text-white border border-amber-800/40 transition-colors rounded disabled:opacity-40"
+            className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[12px] font-bold bg-amber-900/30 hover:bg-amber-700 text-amber-400 hover:text-white border border-amber-800/40 transition-colors rounded disabled:opacity-40"
           >
             {activeAction === 'test' ? (
               <><Loader size={10} className="animate-spin" /> Testing...</>
@@ -182,7 +182,7 @@ export default function DebugPanel() {
               type="button"
               disabled={debugState !== 'paused'}
               onClick={() => debugCommand(command)}
-              className="flex-1 py-1 text-[11px] font-bold rounded border border-aeres-border text-aeres-text hover:bg-aeres-violet/20 disabled:opacity-40"
+              className="flex-1 py-1 text-[12px] font-bold rounded border border-aeres-border text-aeres-text hover:bg-aeres-violet/20 disabled:opacity-40"
             >
               {label}
             </button>
@@ -210,7 +210,7 @@ export default function DebugPanel() {
             <div className="flex justify-center mb-3">
               <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" className="text-aeres-violet/50"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
             </div>
-            <div className="text-[11px] uppercase tracking-widest">Ready</div>
+            <div className="text-[12px] ">Ready</div>
           </div>
         )}
 
@@ -220,7 +220,7 @@ export default function DebugPanel() {
             <input
               type="text"
               placeholder={debugState === 'paused' ? '> Evaluate expression...' : '> Type input for the program and press Enter...'}
-              className="w-full bg-transparent border-none outline-none text-[11px] text-aeres-violet placeholder:text-aeres-muted"
+              className="w-full bg-transparent border-none outline-none text-[12px] text-aeres-violet placeholder:text-aeres-muted"
               onKeyDown={async (e) => {
                 if (e.key !== 'Enter') return
                 const text = e.target.value
@@ -249,7 +249,7 @@ export default function DebugPanel() {
       <div className="p-3 bg-aeres-surface/20 border-t border-aeres-border space-y-3">
         {/* Debug adapter hint */}
         {!isDebugging && (
-          <div className="flex items-center gap-1.5 text-[11px] text-aeres-muted/60 italic bg-aeres-surface/30 rounded px-2 py-1.5 border border-aeres-border/50">
+          <div className="flex items-center gap-1.5 text-[12px] text-aeres-muted/60 italic bg-aeres-surface/30 rounded px-2 py-1.5 border border-aeres-border/50">
             <Lightbulb size={10} /> {canDebug ? 'Click left of a line number to add a breakpoint. Needs debugpy: pip install debugpy' : 'Debugging works for Python files. Use Run for this file.'}
           </div>
         )}
@@ -257,19 +257,19 @@ export default function DebugPanel() {
         {/* Variables Section */}
         <div>
           <div className="flex justify-between items-center mb-1.5">
-            <span className="text-[11px] uppercase text-aeres-muted font-bold tracking-tight">Variables</span>
-            <span className="text-[11px] text-aeres-muted/50">{variables.locals.length} locals</span>
+            <span className="text-[12px] text-aeres-muted font-bold tracking-tight">Variables</span>
+            <span className="text-[12px] text-aeres-muted/50">{variables.locals.length} locals</span>
           </div>
           <div className="max-h-36 overflow-y-auto bg-aeres-bg/60 rounded border border-aeres-border p-2 space-y-1 no-scrollbar">
             {variables.locals.length > 0 ? (
               variables.locals.map((v, i) => (
-                <div key={i} className="flex justify-between text-[11px] font-mono border-b border-white/5 pb-1">
+                <div key={i} className="flex justify-between text-[12px] font-mono border-b border-white/5 pb-1">
                   <span className="text-aeres-violet">{v.name}</span>
                   <span className="text-aeres-text truncate ml-2 max-w-[140px]" title={v.value}>{v.value}</span>
                 </div>
               ))
             ) : (
-              <div className="text-[11px] text-aeres-muted text-center py-2 italic">No variables — start a debug session.</div>
+              <div className="text-[12px] text-aeres-muted text-center py-2 italic">No variables — start a debug session.</div>
             )}
           </div>
         </div>
@@ -277,19 +277,19 @@ export default function DebugPanel() {
         {/* Call Stack Section */}
         <div>
           <div className="flex justify-between items-center mb-1.5">
-            <span className="text-[11px] uppercase text-aeres-muted font-bold tracking-tight">Call Stack</span>
-            <span className="text-[11px] text-aeres-muted/50">{callStack.length} frames</span>
+            <span className="text-[12px] text-aeres-muted font-bold tracking-tight">Call Stack</span>
+            <span className="text-[12px] text-aeres-muted/50">{callStack.length} frames</span>
           </div>
           <div className="max-h-28 overflow-y-auto bg-aeres-bg/60 rounded border border-aeres-border p-1 space-y-1 no-scrollbar">
             {callStack.length > 0 ? (
               callStack.map((f, i) => (
-                <div key={i} className={`p-1.5 rounded text-[11px] cursor-pointer transition ${i === 0 ? 'bg-aeres-violet/20 text-white' : 'hover:bg-white/5 text-aeres-muted'}`}>
+                <div key={i} className={`p-1.5 rounded text-[12px] cursor-pointer transition ${i === 0 ? 'bg-aeres-violet/20 text-white' : 'hover:bg-white/5 text-aeres-muted'}`}>
                   <div className="font-bold truncate">{f.name}</div>
-                  <div className="text-[10px] opacity-60 truncate">{f.file}:{f.line}</div>
+                  <div className="text-[11px] opacity-60 truncate">{f.file}:{f.line}</div>
                 </div>
               ))
             ) : (
-              <div className="text-[11px] text-aeres-muted text-center py-2 italic">Stack trace unavailable.</div>
+              <div className="text-[12px] text-aeres-muted text-center py-2 italic">Stack trace unavailable.</div>
             )}
           </div>
         </div>

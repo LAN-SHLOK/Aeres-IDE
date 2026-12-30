@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlparse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config import settings
+from app.core.usage import set_profile
 
 
 class ProviderError(RuntimeError):
@@ -76,6 +77,8 @@ class AiProviderMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             sent = {k[5:].decode(): unquote(v.decode("latin-1")).strip() for k, v in scope["headers"] if k.startswith(b"x-ai-")}
+            # Whose AI usage this is counted for (the signed-in email), else "local"
+            set_profile(next((unquote(v.decode("latin-1")) for k, v in scope["headers"] if k == b"x-aeres-profile"), ""))
             model, fast = sent.get("model", ""), sent.get("fast-model", "")
             if sent.get("url"):
                 _chosen.set(Provider(sent.get("name") or "AI", sent["url"].rstrip("/"), sent.get("key", ""), model, fast or model, model))

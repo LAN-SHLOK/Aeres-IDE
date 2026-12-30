@@ -182,11 +182,22 @@ pub async fn copy_path(from: String, to: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Turns a canonical Windows path into one Explorer understands. `\\?\UNC\server\share` is a
+/// network drive and becomes `\\server\share`; cutting off only `\\?\` left `UNC\server`,
+/// which Explorer could not find (UI-37).
+fn shell_path(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else {
+        path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
+    }
+}
+
 /// Shows the file in the file manager, or opens it with its usual program.
 #[tauri::command]
 pub async fn open_path(path: String, reveal: bool) -> Result<(), String> {
     let target = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
-    let target = target.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let target = shell_path(&target.to_string_lossy());
     let mut command;
     if cfg!(windows) {
         command = std::process::Command::new("explorer.exe");
@@ -283,6 +294,13 @@ pub fn is_project_change(root: &Path, changed: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_drive_paths_reach_explorer_whole() {
+        assert_eq!(shell_path(r"\\?\UNC\server\share\notes.txt"), r"\\server\share\notes.txt");
+        assert_eq!(shell_path(r"\\?\C:\Users\me\a.py"), r"C:\Users\me\a.py");
+        assert_eq!(shell_path("/home/me/a.py"), "/home/me/a.py");
+    }
 
     #[test]
     fn encodings_survive_reading_and_writing() {

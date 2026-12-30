@@ -42,7 +42,7 @@ export default function FocusSessionManager() {
   return (
     <div className="flex flex-col h-full bg-aeres-bg">
       <div className="p-3 border-b border-aeres-border">
-        <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-2">Focus Sessions</h3>
+        <h3 className="text-xs font-bold text-white mb-2">Focus Sessions</h3>
         <div className="relative">
           <input
             type="text"
@@ -72,7 +72,7 @@ export default function FocusSessionManager() {
             <div className="flex justify-between items-start">
               <div className="flex-1 min-w-0" onClick={() => handleRestore(s.id)} style={{ cursor: 'pointer' }}>
                 <div className="text-xs font-bold text-slate-200 truncate">{s.name}</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
+                <div className="text-[12px] text-slate-500 mt-0.5">
                   {new Date(s.savedAt).toLocaleDateString()} · {s.rootPath?.split(/[/\\]/).pop()}
                 </div>
               </div>
@@ -89,7 +89,7 @@ export default function FocusSessionManager() {
         ))}
       </div>
 
-      <div className="p-3 bg-slate-950/20 border-t border-aeres-border text-[11px] text-slate-500 italic">
+      <div className="p-3 bg-slate-950/20 border-t border-aeres-border text-[12px] text-slate-500 italic">
         Tip: File → Save Focus Session saves your open files and layout.
       </div>
     </div>

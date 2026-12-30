@@ -16,7 +16,7 @@ export default function CompareView({ tab }) {
           original={tab.compare.left}
           modified={tab.compare.right}
           language={tab.language}
-          theme={theme.includes('light') ? 'light' : 'vs-dark'}
+          theme={theme.includes('light') || theme === 'cutie-paper' ? 'light' : 'vs-dark'}
           options={{ readOnly: true, automaticLayout: true, minimap: { enabled: false } }}
         />
       </div>

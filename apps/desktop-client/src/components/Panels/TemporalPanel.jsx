@@ -214,11 +214,11 @@ export default function TemporalPanel() {
       <div className="p-3 border-b border-slate-800/50 flex justify-between items-center">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-violet-500 animate-pulse" />
-          <h3 className="text-xs font-bold text-white uppercase tracking-wider">Temporal Lens</h3>
+          <h3 className="text-xs font-bold text-white ">Temporal Lens</h3>
         </div>
         <div className="flex items-center gap-2">
           {stats && (
-            <span className="text-[11px] text-slate-500 font-mono">{stats.count} fn</span>
+            <span className="text-[12px] text-slate-500 font-mono">{stats.count} fn</span>
           )}
           {loading && (
             <div className="w-3 h-3 border border-violet-500 border-t-transparent rounded-full animate-spin" />
@@ -228,7 +228,7 @@ export default function TemporalPanel() {
 
       {/* Error banner */}
       {error && (
-        <div className="mx-2 my-2 p-2.5 rounded-lg border border-red-800/40 bg-red-950/20 text-red-400 text-[11px] leading-relaxed">
+        <div className="mx-2 my-2 p-2.5 rounded-lg border border-red-800/40 bg-red-950/20 text-red-400 text-[12px] leading-relaxed">
           <div className="flex gap-2 items-start">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
             <div>
@@ -243,20 +243,20 @@ export default function TemporalPanel() {
       {stats && (
         <div className="grid grid-cols-4 gap-1 p-2 border-b border-slate-800/30">
           <div className="p-2 bg-slate-900/50 rounded border border-slate-800/40 text-center">
-            <div className="text-[10px] text-slate-600 uppercase font-bold">Total</div>
-            <div className="text-[13px] text-white font-bold font-mono">{stats.total}<span className="text-[10px] text-slate-500">ms</span></div>
+            <div className="text-[11px] text-slate-600 font-bold">Total</div>
+            <div className="text-[13px] text-white font-bold font-mono">{stats.total}<span className="text-[11px] text-slate-500">ms</span></div>
           </div>
           <div className="p-2 bg-slate-900/50 rounded border border-slate-800/40 text-center">
-            <div className="text-[10px] text-slate-600 uppercase font-bold">Avg</div>
-            <div className="text-[13px] text-blue-400 font-bold font-mono">{stats.avg}<span className="text-[10px] text-slate-500">ms</span></div>
+            <div className="text-[11px] text-slate-600 font-bold">Avg</div>
+            <div className="text-[13px] text-blue-400 font-bold font-mono">{stats.avg}<span className="text-[11px] text-slate-500">ms</span></div>
           </div>
           <div className="p-2 bg-slate-900/50 rounded border border-slate-800/40 text-center">
-            <div className="text-[10px] text-slate-600 uppercase font-bold">P95</div>
-            <div className="text-[13px] text-amber-400 font-bold font-mono">{stats.p95}<span className="text-[10px] text-slate-500">ms</span></div>
+            <div className="text-[11px] text-slate-600 font-bold">P95</div>
+            <div className="text-[13px] text-amber-400 font-bold font-mono">{stats.p95}<span className="text-[11px] text-slate-500">ms</span></div>
           </div>
           <div className="p-2 bg-slate-900/50 rounded border border-slate-800/40 text-center">
-            <div className="text-[10px] text-slate-600 uppercase font-bold">Max</div>
-            <div className="text-[13px] text-red-400 font-bold font-mono">{stats.max}<span className="text-[10px] text-slate-500">ms</span></div>
+            <div className="text-[11px] text-slate-600 font-bold">Max</div>
+            <div className="text-[13px] text-red-400 font-bold font-mono">{stats.max}<span className="text-[11px] text-slate-500">ms</span></div>
           </div>
         </div>
       )}
@@ -264,7 +264,7 @@ export default function TemporalPanel() {
       {/* Sparkline trend */}
       {history.length >= 2 && (
         <div className="px-3 py-2 border-b border-slate-800/30 flex items-center justify-between">
-          <span className="text-[11px] text-slate-500 uppercase font-bold tracking-wider">Trend</span>
+          <span className="text-[12px] text-slate-500 font-bold ">Trend</span>
           <SparkLine data={history} width={containerWidth - 80} height={24} />
         </div>
       )}
@@ -284,7 +284,7 @@ export default function TemporalPanel() {
               </div>
             </div>
             <p className="text-[12px] text-slate-400 font-medium mb-1">No Performance Data</p>
-            <p className="text-[11px] text-slate-500 max-w-[200px] leading-relaxed">
+            <p className="text-[12px] text-slate-500 max-w-[200px] leading-relaxed">
               Run or debug your code to capture function-level latency timings.
             </p>
           </div>
@@ -293,24 +293,24 @@ export default function TemporalPanel() {
         {/* Call Graph Section */}
         {callGraph && callGraph.length > 0 && (
           <div className="mt-2 border-t border-slate-800/30 pt-3 mb-2">
-            <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 px-1">Call Graph ({callGraph.length} fn)</h4>
+            <h4 className="text-[12px] font-bold text-slate-400 mb-2 px-1">Call Graph ({callGraph.length} fn)</h4>
             <div className="flex flex-col gap-2">
               {callGraph.map((fn, idx) => (
                 <div key={idx} className="bg-slate-900/40 rounded border border-slate-800/50 p-2 text-[12px]">
                   <div className="flex justify-between items-center mb-1.5 border-b border-slate-800/50 pb-1.5">
-                    <span className="font-mono text-violet-300 font-bold">{fn.name} <span className="text-slate-600 text-[11px] font-sans font-normal ml-1">L{fn.line}</span></span>
+                    <span className="font-mono text-violet-300 font-bold">{fn.name} <span className="text-slate-600 text-[12px] font-sans font-normal ml-1">L{fn.line}</span></span>
                   </div>
                   
                   <div className="flex flex-col gap-1.5 mt-1">
                     <div className="flex justify-between items-center">
-                      <span className="text-slate-400 text-[11px] flex items-center gap-1">
+                      <span className="text-slate-400 text-[12px] flex items-center gap-1">
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg>
                         Outbound Calls
                       </span>
-                      <span className="text-slate-500 font-mono text-[11px]">{fn.outbound_count}</span>
+                      <span className="text-slate-500 font-mono text-[12px]">{fn.outbound_count}</span>
                     </div>
                     {fn.outbound_calls && fn.outbound_calls.length > 0 && (
-                      <div className="pl-4 text-[11px] text-slate-500 font-mono flex flex-wrap gap-1">
+                      <div className="pl-4 text-[12px] text-slate-500 font-mono flex flex-wrap gap-1">
                         {fn.outbound_calls.map((c, i) => (
                           <span key={i} className="bg-slate-800/50 px-1 py-0.5 rounded">{c}()</span>
                         ))}
@@ -318,11 +318,11 @@ export default function TemporalPanel() {
                     )}
 
                     <div className="flex justify-between items-center mt-1">
-                      <span className="text-slate-400 text-[11px] flex items-center gap-1">
+                      <span className="text-slate-400 text-[12px] flex items-center gap-1">
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
                         Inbound Calls
                       </span>
-                      <span className="text-slate-500 font-mono text-[11px]">{fn.inbound_count}</span>
+                      <span className="text-slate-500 font-mono text-[12px]">{fn.inbound_count}</span>
                     </div>
                     {fn.inbound_locations && fn.inbound_locations.length > 0 && (
                       <div className="pl-4 flex flex-col gap-1 mt-0.5">
@@ -332,14 +332,14 @@ export default function TemporalPanel() {
                             <button 
                               key={i}
                               onClick={() => useStore.getState().openTab({ path: loc.file, line: loc.line })}
-                              className="text-left text-[11px] text-blue-400/80 hover:text-blue-300 transition-colors truncate font-mono"
+                              className="text-left text-[12px] text-blue-400/80 hover:text-blue-300 transition-colors truncate font-mono"
                             >
                               {fileName}:{loc.line}
                             </button>
                           )
                         })}
                         {fn.inbound_locations.length > 5 && (
-                          <span className="text-[11px] text-slate-600 pl-1">...and {fn.inbound_locations.length - 5} more</span>
+                          <span className="text-[12px] text-slate-600 pl-1">...and {fn.inbound_locations.length - 5} more</span>
                         )}
                       </div>
                     )}
@@ -352,7 +352,7 @@ export default function TemporalPanel() {
       </div>
 
       {/* Footer */}
-      <div className="px-3 py-1.5 text-[11px] text-slate-600 bg-slate-950/60 border-t border-slate-800/30 flex items-center gap-1">
+      <div className="px-3 py-1.5 text-[12px] text-slate-600 bg-slate-950/60 border-t border-slate-800/30 flex items-center gap-1">
         <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
         Latency data auto-captured from runtime profiling
       </div>

@@ -10,8 +10,8 @@ class ExtensionHost {
     this.eventListeners = new Map()
   }
 
-  // API exposed to extensions
-  getApi() {
+  // API exposed to extensions. With a context, save listeners are removed when the extension is unloaded.
+  getApi(context = null) {
     return {
       log: (msg) => {
         const store = useStore.getState()
@@ -31,12 +31,17 @@ class ExtensionHost {
       workspace: {
         getRootPath: () => useStore.getState().rootPath
       },
-      onDidSaveTextDocument: (callback) => this.onDidSaveTextDocument(callback)
+      onDidSaveTextDocument: (callback) => {
+        const unsubscribe = this.onDidSaveTextDocument(callback)
+        context?.subscriptions.push(unsubscribe)
+        return unsubscribe
+      }
     }
   }
 
-  // Load a real extension from the filesystem
-  async loadExtension(id) {
+  // Load a real extension from the filesystem.
+  // askOnce: started by the app (project opened), so a "Don't run" answer is not asked again this session.
+  async loadExtension(id, { askOnce = false } = {}) {
     if (this.activeExtensions.has(id)) return
     
     console.log(`[ExtensionHost] Loading extension: ${id}`)
@@ -50,11 +55,12 @@ class ExtensionHost {
     try {
       const code = await window.electron.fs.readFile(extPath)
       
-      if (!(await isExtensionTrusted(id, code))) return
+      if (!(await isExtensionTrusted(id, code, { askOnce }))) return
+      if (this.activeExtensions.has(id) || useStore.getState().rootPath !== rootPath) return
 
       const module = { exports: {} }
       const context = { subscriptions: [] }
-      const api = this.getApi()
+      const api = this.getApi(context)
       
       // Evaluate the code
       const fn = new Function('module', 'exports', 'context', 'api', code)
@@ -69,7 +75,13 @@ class ExtensionHost {
       }
     } catch (e) {
       console.error(`[ExtensionHost] Failed to load extension ${id}:`, e)
+      useStore.getState().appendOutputLog?.('error', `Extension "${id}" could not start: ${e?.message || e}`)
     }
+  }
+
+  // Another project was opened: its extensions are different
+  async unloadAll() {
+    for (const id of [...this.activeExtensions.keys()]) await this.unloadExtension(id)
   }
 
   async unloadExtension(id) {
@@ -121,7 +133,7 @@ class ExtensionHost {
     if (entry && entry.extension && typeof entry.extension.run === 'function') {
       try {
         console.log(`[ExtensionHost] Manually running extension: ${id}`)
-        await entry.extension.run(entry.context, this.getApi())
+        await entry.extension.run(entry.context, this.getApi(entry.context))
       } catch (e) {
         console.error(`[ExtensionHost] Error running extension ${id}:`, e)
         const store = useStore.getState()
@@ -135,7 +147,7 @@ class ExtensionHost {
           await this.loadExtension(id)
           const retryEntry = this.activeExtensions.get(id)
           if (retryEntry && retryEntry.extension && typeof retryEntry.extension.run === 'function') {
-            await retryEntry.extension.run(retryEntry.context, this.getApi())
+            await retryEntry.extension.run(retryEntry.context, this.getApi(retryEntry.context))
             return
           }
         } catch (e) {

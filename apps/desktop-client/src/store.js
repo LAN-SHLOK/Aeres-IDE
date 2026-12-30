@@ -205,6 +205,19 @@ export const useStore = create(
           editorSettings: { ...s.editorSettings, [key]: val },
         }))
       },
+      // Present mode, for projectors: light theme, bigger code and interface. A second call puts
+      // the earlier settings back. Projectors cannot show black, so dark themes lose contrast there.
+      presentMode: null, // the settings before Present mode, or null
+      togglePresentMode: () => {
+        const s = get()
+        if (s.presentMode) {
+          const before = s.presentMode
+          set({ presentMode: null, theme: before.theme, editorSettings: { ...s.editorSettings, fontSize: before.fontSize, zoomLevel: before.zoomLevel, minimap: before.minimap } })
+          return
+        }
+        const before = { theme: s.theme, fontSize: s.editorSettings.fontSize, zoomLevel: s.editorSettings.zoomLevel || 0, minimap: s.editorSettings.minimap }
+        set({ presentMode: before, theme: 'cutie-paper', editorSettings: { ...s.editorSettings, fontSize: 20, zoomLevel: Math.max(before.zoomLevel, 1), minimap: false } })
+      },
 
       // MODERNIZE
       batchModernizeState: null, // { depName, files: [{ path, originalCode, fixedCode, status: 'pending'|'modernizing'|'review'|'accepted'|'rejected'|'error'|'unchanged' }], currentIndex: 0 }
@@ -328,7 +341,7 @@ export const useStore = create(
       // LAYOUT
       sidebarWidth: 260,
       rightPanelOpen: true,
-      rightPanelWidth: 480,
+      rightPanelWidth: 380,
       activeSidebarTab: 'files', // files | search | git | debug
       activeRightTab: 'chat', // chat | problems
       theme: 'cutie-dark',
@@ -339,6 +352,9 @@ export const useStore = create(
 
       setSidebarWidth: (w) => set({ sidebarWidth: w }),
       setRightPanelWidth: (w) => set({ rightPanelWidth: w }),
+      // Avatar per signed-in profile (email), saved on this computer
+      profileAvatars: {},
+      setProfileAvatar: (email, id) => set((s) => ({ profileAvatars: { ...s.profileAvatars, [email || 'local']: id } })),
       setActiveSidebarTab: (tab) => {
         // "Output" lives in the bottom panel, not in the sidebar
         if (tab === 'output') get().showOutputPanel()
@@ -369,62 +385,113 @@ export const useStore = create(
       typewriterMode: false,
       toggleTypewriterMode: () => set((s) => ({ typewriterMode: !s.typewriterMode })),
 
-      toggleTheme: () => set((s) => ({ theme: s.theme.includes('light') ? 'cutie-dark' : 'cutie-light' })),
+      toggleTheme: () => set((s) => ({ theme: s.theme.includes('light') || s.theme === 'cutie-paper' ? 'cutie-dark' : 'cutie-light' })),
       setTheme: (theme) => set({ theme }),
       setFileIconTheme: (theme) => set({ fileIconTheme: theme }),
       setProductIconTheme: (theme) => set({ productIconTheme: theme }),
       serverUrl: null,
       setServerUrl: (url) => set({ serverUrl: url }),
-      setInstalledExtensions: (list) => set({ installedExtensions: list }),
+      // EXTENSIONS: installed ones live in <project>/extensions/, so the lists are per project.
+      // installedExtensions and disabledExtensions always describe the open project.
+      extensionInfo: {}, // id -> { name, desc, author } from each extension's manifest.json
+      disabledExtensionsByProject: {}, // pathKey(project) -> ids turned off there
+      disabledExtensionsMigrated: false, // older versions kept one disabled list for all projects
+      setInstalledExtensions: (list) => {
+        const items = (Array.isArray(list) ? list : []).map((e) => (typeof e === 'string' ? { id: e } : e)).filter((e) => e?.id)
+        set((s) => ({
+          installedExtensions: items.map((e) => e.id),
+          extensionInfo: { ...s.extensionInfo, ...Object.fromEntries(items.filter((e) => e.name).map((e) => [e.id, e])) },
+        }))
+      },
+      setProjectDisabledExtensions: (ids) => set((s) => {
+        const key = s.rootPath ? pathKey(s.rootPath) : null
+        return {
+          disabledExtensions: ids,
+          ...(key ? { disabledExtensionsByProject: { ...s.disabledExtensionsByProject, [key]: ids } } : {}),
+        }
+      }),
+      /** Read the open project's extensions from disk. With activate, start the enabled ones,
+       *  but only in a folder the user trusts (each extension is still asked about once). */
+      refreshExtensions: async ({ activate = false } = {}) => {
+        const root = get().rootPath
+        if (!root) return set({ installedExtensions: [] })
+        const key = pathKey(root)
+        if (!get().disabledExtensionsMigrated) {
+          // Keep the old list for the first project opened after the update
+          const old = Array.isArray(get().disabledExtensions) ? get().disabledExtensions : []
+          set((s) => ({
+            disabledExtensionsMigrated: true,
+            disabledExtensionsByProject: { [key]: old, ...s.disabledExtensionsByProject },
+          }))
+        }
+        set((s) => ({ disabledExtensions: s.disabledExtensionsByProject[key] || [] }))
+        if (!window.electron?.extensions) return
+        let list
+        try {
+          list = await window.electron.extensions.installed(root)
+        } catch (e) {
+          console.warn('[Extensions] Could not read installed extensions:', e)
+          return
+        }
+        if (!get().rootPath || pathKey(get().rootPath) !== key) return // another project was opened meanwhile
+        get().setInstalledExtensions(list)
+        if (!activate || !isTrusted(root)) return
+        const { extensionHost } = await import('./utils/extensionHost.js')
+        for (const id of get().installedExtensions) {
+          if (pathKey(get().rootPath || '') !== key) return
+          if (!get().disabledExtensions.includes(id)) await extensionHost.loadExtension(id, { askOnce: true })
+        }
+      },
       installExtension: async (id) => {
         const state = get()
-        if (state.installedExtensions.includes(id)) return
-        if (window.electron?.extensions && state.rootPath) {
-          try {
-            await window.electron.extensions.install(id, state.rootPath)
-          } catch(e) {
-            console.error('Failed to install extension:', e)
-            return
-          }
+        if (state.installedExtensions.includes(id)) return true
+        const root = state.rootPath
+        if (!root) {
+          state.showToast('Open a project folder first: extensions are saved in the project.', 'error')
+          return false
         }
-        set((s) => ({ installedExtensions: [...s.installedExtensions, id] }))
-        import('./utils/extensionHost.js').then(({ extensionHost }) => {
-          extensionHost.loadExtension(id)
-        })
+        if (!window.electron?.extensions) {
+          state.showToast('Extensions work only in the Aeres desktop app.', 'error')
+          return false
+        }
+        try {
+          await window.electron.extensions.install(id, root)
+        } catch (e) {
+          get().showToast(`The extension could not be installed: ${e?.message || e}`, 'error')
+          return false
+        }
+        if (pathKey(get().rootPath || '') !== pathKey(root)) return false
+        set((s) => ({ installedExtensions: s.installedExtensions.includes(id) ? s.installedExtensions : [...s.installedExtensions, id] }))
+        await get().refreshExtensions()
+        const { extensionHost } = await import('./utils/extensionHost.js')
+        await extensionHost.loadExtension(id)
+        return true
       },
       uninstallExtension: async (id) => {
         const state = get()
         if (window.electron?.extensions && state.rootPath) {
           try {
             await window.electron.extensions.uninstall(id, state.rootPath)
-          } catch(e) {
-            console.error('Failed to uninstall extension:', e)
-            return
+          } catch (e) {
+            get().showToast(`The extension could not be removed: ${e?.message || e}`, 'error')
+            return false
           }
         }
-        set((s) => ({
-          installedExtensions: s.installedExtensions.filter(x => x !== id),
-          disabledExtensions: s.disabledExtensions.filter(x => x !== id)
-        }))
-        import('./utils/extensionHost.js').then(({ extensionHost }) => {
-          extensionHost.unloadExtension(id)
-        })
+        set((s) => ({ installedExtensions: s.installedExtensions.filter((x) => x !== id) }))
+        get().setProjectDisabledExtensions(get().disabledExtensions.filter((x) => x !== id))
+        const { extensionHost } = await import('./utils/extensionHost.js')
+        await extensionHost.unloadExtension(id)
+        return true
       },
-      toggleDisableExtension: (id) => set((s) => {
-        const isCurrentlyDisabled = s.disabledExtensions.includes(id)
-        import('./utils/extensionHost.js').then(({ extensionHost }) => {
-          if (isCurrentlyDisabled) {
-            extensionHost.loadExtension(id)
-          } else {
-            extensionHost.unloadExtension(id)
-          }
-        })
-        return {
-          disabledExtensions: isCurrentlyDisabled
-            ? s.disabledExtensions.filter(x => x !== id)
-            : [...s.disabledExtensions, id]
-        }
-      }),
+      toggleDisableExtension: async (id) => {
+        const isCurrentlyDisabled = get().disabledExtensions.includes(id)
+        get().setProjectDisabledExtensions(isCurrentlyDisabled
+          ? get().disabledExtensions.filter((x) => x !== id)
+          : [...get().disabledExtensions, id])
+        const { extensionHost } = await import('./utils/extensionHost.js')
+        if (isCurrentlyDisabled) await extensionHost.loadExtension(id)
+        else await extensionHost.unloadExtension(id)
+      },
 
       // SESSIONS
       currentSessionName: 'No Session',
@@ -552,6 +619,11 @@ export const useStore = create(
       agentSteps: [],
       agentChanges: [], // files changed by the current agent task: { path, before, after }
       trustedFolders: {},
+      recentFolders: [], // newest first, shown on the welcome screen
+      addRecentFolder: (path) => set((s) => ({
+        recentFolders: [path, ...s.recentFolders.filter((p) => p !== path)].slice(0, 5),
+      })),
+      forgetRecentFolder: (path) => set((s) => ({ recentFolders: s.recentFolders.filter((p) => p !== path) })),
       agentMessages: [],
       pendingConfirm: null,
 
@@ -625,14 +697,20 @@ export const useStore = create(
         // groqApiKey: older versions kept the key here
         editorSettings: { ...state.editorSettings, groqApiKey: undefined },
         trustedFolders: state.trustedFolders,
+        presentMode: state.presentMode,
+        recentFolders: state.recentFolders,
         theme: state.theme,
         fileIconTheme: state.fileIconTheme,
         productIconTheme: state.productIconTheme,
         sidebarWidth: state.sidebarWidth,
         rightPanelWidth: state.rightPanelWidth,
+        profileAvatars: state.profileAvatars,
         terminalPanelHeight: state.terminalPanelHeight,
-        installedExtensions: state.installedExtensions,
-        disabledExtensions: state.disabledExtensions,
+        // installedExtensions is read from the project folder each time, so it is not kept here
+        disabledExtensionsByProject: state.disabledExtensionsByProject,
+        disabledExtensionsMigrated: state.disabledExtensionsMigrated,
+        // The old list for all projects, kept until it is moved to the first project opened
+        ...(state.disabledExtensionsMigrated ? {} : { disabledExtensions: state.disabledExtensions }),
       }),
     }
   )

@@ -13,6 +13,7 @@ from typing import Callable, Optional
 import openai
 from openai import AsyncOpenAI
 
+from app.core import usage
 from app.core.ai_provider import Provider, ProviderError, check_provider, current_provider
 
 LONGEST_WAIT = 90  # seconds; a longer wait means the daily limit was reached
@@ -95,6 +96,67 @@ def _duration(seconds: float) -> str:
     return f"{minutes} minutes" if minutes < 90 else f"{round(minutes / 60)} hours"
 
 
+def _usage_numbers(found, prompt_estimate: int, answer_text: str) -> dict:
+    """Token counts from the provider's `usage`, or an estimate when it sent none."""
+    if found is not None and (getattr(found, "total_tokens", None) or getattr(found, "prompt_tokens", None)):
+        prompt = getattr(found, "prompt_tokens", 0) or 0
+        completion = getattr(found, "completion_tokens", 0) or 0
+        return dict(prompt_tokens=prompt, completion_tokens=completion,
+                    total_tokens=getattr(found, "total_tokens", None) or prompt + completion, estimated=False)
+    completion = estimate_tokens(answer_text or "")
+    return dict(prompt_tokens=prompt_estimate, completion_tokens=completion,
+                total_tokens=prompt_estimate + completion, estimated=True)
+
+
+def _answer_text(response) -> str:
+    parts = []
+    for choice in getattr(response, "choices", None) or []:
+        message = getattr(choice, "message", None)
+        if message is None:
+            continue
+        parts.append(getattr(message, "content", None) or "")
+        for call in getattr(message, "tool_calls", None) or []:
+            function = getattr(call, "function", None)
+            parts.append(f"{getattr(function, 'name', '')}{getattr(function, 'arguments', '')}")
+    return "".join(parts)
+
+
+class _MeteredStream:
+    """Passes a streamed answer through and counts its tokens when it ends.
+
+    Asked with stream_options.include_usage, providers end with a chunk that has `usage` and no
+    choices; it is read here, before callers skip such chunks.
+    """
+
+    def __init__(self, stream, provider: str, model: str, prompt_estimate: int, headers=None):
+        self._stream, self._provider, self._model = stream, provider, model
+        self._prompt_estimate, self._headers = prompt_estimate, headers
+        self._usage, self._text, self._recorded = None, [], False
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+    def _record(self):
+        if self._recorded:
+            return
+        self._recorded = True
+        usage.record(self._provider, self._model, headers=self._headers,
+                     **_usage_numbers(self._usage, self._prompt_estimate, "".join(self._text)))
+
+    async def __aiter__(self):
+        try:
+            async for chunk in self._stream:
+                if getattr(chunk, "usage", None) is not None:
+                    self._usage = chunk.usage
+                for choice in getattr(chunk, "choices", None) or []:
+                    delta = getattr(choice, "delta", None)
+                    if delta is not None and getattr(delta, "content", None):
+                        self._text.append(delta.content)
+                yield chunk
+        finally:
+            self._record()
+
+
 async def create_chat(request: dict, on_wait: Callable[[str], None] = None, max_waits: int = 2):
     """Like client.chat.completions.create(**request). `on_wait` gets a sentence for the user."""
     provider = current_provider()
@@ -107,6 +169,8 @@ async def create_chat(request: dict, on_wait: Callable[[str], None] = None, max_
     prompt_tokens = estimate_tokens(request["messages"]) + estimate_tokens(request.get("tools") or [])
     waits = failures = 0
     made_smaller = set()
+    streaming = bool(request.get("stream"))
+    dropped_usage_option = False  # retried once without stream_options after a 400
 
     while True:
         spare = provider.fast_model
@@ -118,21 +182,38 @@ async def create_chat(request: dict, on_wait: Callable[[str], None] = None, max_
 
         limit = _tokens_per_minute.get(name)
         answer = max(MIN_ANSWER, min(wanted, limit - prompt_tokens - 100)) if limit else wanted
+        size = "max_completion_tokens" if "max_completion_tokens" in request else "max_tokens"
+        body = {**request, size: answer}
+        asks_usage = (streaming and not dropped_usage_option
+                      and "stream_options" not in _refused.get((provider.url, request["model"]), set()))
+        if asks_usage:
+            body["stream_options"] = {"include_usage": True}
         try:
-            size = "max_completion_tokens" if "max_completion_tokens" in request else "max_tokens"
             try:
-                raw = await client.chat.completions.with_raw_response.create(**{**request, size: answer})
+                raw = await client.chat.completions.with_raw_response.create(**body)
             except openai.APIStatusError as e:
                 if _out_of_credit(e):
+                    usage.record_limit_hit(provider.name, request["model"], used_up_seconds=3600,
+                                           headers=getattr(e.response, "headers", None))
                     raise ProviderError(f"{provider.name} says your account has no credit left. Add credit or a "
                                         "payment method on their website, or pick another provider in Settings > AI.") from e
                 raise
             reported = raw.headers.get("x-ratelimit-limit-tokens", "")
             if reported.isdigit():
                 _tokens_per_minute[name] = int(reported)
-            return raw.parse()
+            if streaming:
+                if dropped_usage_option:  # it worked without: this provider does not know the option
+                    _refused.setdefault((provider.url, request["model"]), set()).add("stream_options")
+                return _MeteredStream(raw.parse(), provider.name, request["model"], prompt_tokens, raw.headers)
+            response = raw.parse()
+            usage.record(provider.name, request["model"], headers=raw.headers,
+                         **_usage_numbers(getattr(response, "usage", None), prompt_tokens, _answer_text(response)))
+            return response
         except openai.RateLimitError as e:
             seconds = _wait_seconds(e)
+            usage.record_limit_hit(provider.name, request["model"],
+                                   used_up_seconds=seconds if seconds > LONGEST_WAIT else None,
+                                   headers=getattr(e.response, "headers", None))
             if seconds > LONGEST_WAIT:
                 _used_up_until[name] = time.time() + seconds
                 if has_spare and request["model"] != spare and _used_up_until.get((key, spare), 0) < time.time():
@@ -156,6 +237,12 @@ async def create_chat(request: dict, on_wait: Callable[[str], None] = None, max_
             raise ProviderError(f"{provider.name} does not have the model \"{request['model']}\" at {provider.url}. Pick another one in Settings > AI.") from e
         except openai.BadRequestError as e:
             option = _refused_option(request, e)
+            if option is None and asks_usage:
+                # Some OpenAI-compatible servers refuse stream_options: once more without it
+                if "stream_options" in str(e) or "include_usage" in str(e):
+                    _refused.setdefault((provider.url, request["model"]), set()).add("stream_options")
+                dropped_usage_option = True
+                continue
             if option is None:
                 raise
             _refused.setdefault((provider.url, request["model"]), set()).add(option)

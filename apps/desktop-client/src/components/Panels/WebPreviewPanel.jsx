@@ -258,10 +258,10 @@ export default function WebPreviewPanel() {
       </div>
       
       {/* 3. Footer Bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-t border-slate-800 bg-[#0d0e15] shrink-0 text-[11px] text-slate-500 select-none">
+      <div className="flex items-center justify-between px-3 py-1.5 border-t border-slate-800 bg-[#0d0e15] shrink-0 text-[12px] text-slate-500 select-none">
          <div className="flex items-center gap-2">
            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-           <span className="font-bold uppercase tracking-wider">Device Lab Active</span>
+           <span className="font-bold ">Device Lab Active</span>
          </div>
          <div>
             {device === 'desktop' ? 'Responsive Viewport' : `${width}x${height} Logical Resolution`}

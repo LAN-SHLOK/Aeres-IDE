@@ -1,10 +1,12 @@
 import { useStore } from '../../store.js'
-import { openFolderAndResetTerminals } from '../../utils/workspaceActions.js'
+import { openFolderAndResetTerminals, openRecentFolder } from '../../utils/workspaceActions.js'
 import { Flower, Sparkles, Cat, Heart } from 'lucide-react'
 
 export default function WelcomeScreen() {
   const rootPath = useStore((s) => s.rootPath)
   const requestCatalyst = useStore((s) => s.requestCatalyst)
+  const recentFolders = useStore((s) => s.recentFolders) || []
+  const folderName = (path) => path.split(/[\\/]/).filter(Boolean).pop() || path
 
   async function handleOpenFolder() {
     await openFolderAndResetTerminals()
@@ -49,7 +51,7 @@ export default function WelcomeScreen() {
             {/* Window Content */}
             <div className="p-5 space-y-5 flex flex-col items-center text-center">
               
-              <div className="text-4xl animate-bounce duration-1000 my-1 flex justify-center items-center gap-2 text-pink-500">
+              <div aria-hidden="true" className="text-4xl animate-bounce motion-reduce:animate-none duration-1000 my-1 flex justify-center items-center gap-2 text-pink-500">
                 <Cat size={36} />
                 <Sparkles size={36} />
               </div>
@@ -88,15 +90,35 @@ export default function WelcomeScreen() {
                 </button>
               </div>
 
+              {recentFolders.length > 0 && (
+                <div className="w-full pt-4 border-t-2 border-dashed border-black/20 text-left">
+                  <span className="text-[11px] font-black uppercase text-black/60 tracking-wider mb-2.5 block">Recent Folders:</span>
+                  <div className="space-y-1.5">
+                    {recentFolders.slice(0, 4).map((path) => (
+                      <button
+                        key={path}
+                        type="button"
+                        onClick={() => openRecentFolder(path)}
+                        title={path}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl border-2 border-black bg-[#ffb3c1]/20 shadow-[2px_2px_0px_#000] text-left text-[12px] font-bold text-black hover:bg-[#ffb3c1]/40 active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] transition-all"
+                      >
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                        <span className="truncate">{folderName(path)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="w-full pt-4 border-t-2 border-dashed border-black/20 text-left">
-                <span className="text-[11px] font-black uppercase text-black/50 tracking-wider mb-2.5 block">Quick Shortcuts:</span>
+                <span className="text-[11px] font-black uppercase text-black/60 tracking-wider mb-2.5 block">Quick Shortcuts:</span>
                 <div className="space-y-2">
                   {shortcuts.map((s) => (
                     <div key={s.label} className="flex items-center justify-between text-[11px]">
-                      <span className="font-bold text-black/60">{s.label}</span>
+                      <span className="font-bold text-black/70">{s.label}</span>
                       <div className="flex gap-1">
                         {s.keys.split(' + ').map(key => (
-                          <kbd key={key} className="px-1.5 py-0.5 rounded border border-black bg-[#ffb3c1]/20 font-sans text-[10px] font-bold text-black">
+                          <kbd key={key} className="px-1.5 py-0.5 rounded border border-black bg-[#ffb3c1]/20 font-sans text-[11px] font-bold text-black">
                             {key}
                           </kbd>
                         ))}
@@ -109,7 +131,7 @@ export default function WelcomeScreen() {
             </div>
           </div>
           
-          <div className="mt-6 text-[10px] font-black tracking-widest uppercase opacity-45 text-slate-500 flex items-center justify-center gap-1.5">
+          <div className="mt-6 text-[11px] font-black tracking-widest uppercase opacity-70 text-aeres-muted flex items-center justify-center gap-1.5">
             <Heart size={10} className="text-pink-500" /> SYSTEM IS SO COZY RIGHT NOW <Heart size={10} className="text-pink-500" />
           </div>
         </div>
@@ -138,7 +160,7 @@ export default function WelcomeScreen() {
               </button>
               <button
                 onClick={handleOpenFolder}
-                className="flex items-center gap-3 text-[13px] text-aeres-blue hover:underline decoration-aeres-blue/50 underline-offset-4"
+                className="flex items-center gap-3 text-[13px] text-aeres-accent hover:underline decoration-aeres-accent/50 underline-offset-4"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                 Open Folder...

@@ -33,6 +33,10 @@ if __name__ == "__main__":
     import multiprocessing
     multiprocessing.freeze_support()
 
+    # Stops this backend and its programs when the desktop app ends, also after a crash (RUN-27)
+    from app import lifeline
+    lifeline.start_from_env()
+
     is_frozen = getattr(sys, "frozen", False)
     if port == 0:
         # Bind atomically on an OS-assigned free port to avoid TOCTOU races with portpicker.

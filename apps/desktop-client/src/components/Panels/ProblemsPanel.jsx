@@ -35,14 +35,14 @@ export default function ProblemsPanel() {
   return (
     <div className="flex h-full flex-col bg-aeres-bg">
       <div className="flex h-7 shrink-0 items-center gap-2 border-b border-aeres-border/30 px-3 bg-aeres-surface/20">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-aeres-muted">Filters:</span>
+        <span className="text-[12px] font-bold text-aeres-muted">Filters:</span>
         <div className="flex gap-1">
           {['all', 'error', 'warning'].map((f) => (
             <button
               key={f}
               type="button"
               onClick={() => setFilter(f)}
-              className={`rounded px-2 py-0.5 text-[11px] capitalize transition ${
+              className={`rounded px-2 py-0.5 text-[12px] capitalize transition ${
                 filter === f ? 'bg-aeres-violet/20 text-aeres-violet' : 'text-aeres-muted hover:text-aeres-text'
               }`}
             >
@@ -59,7 +59,7 @@ export default function ProblemsPanel() {
         ) : (
           Object.entries(grouped).map(([filePath, entries]) => (
             <div key={filePath}>
-              <div className="sticky top-0 bg-aeres-surface px-3 py-1 text-[11px] font-medium text-aeres-text">
+              <div className="sticky top-0 bg-aeres-surface px-3 py-1 text-[12px] font-medium text-aeres-text">
                 {filePath.split(/[/\\]/).pop()}
                 <span className="ml-1 text-aeres-muted">({entries.length})</span>
               </div>

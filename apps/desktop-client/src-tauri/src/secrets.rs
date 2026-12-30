@@ -50,6 +50,13 @@ fn write(name: &str, value: &str) -> Result<(), String> {
     delete_from(name, parts) // left over from a longer value
 }
 
+/// Removes every saved key and token. The uninstaller calls it when the user asks to delete app data (REL-34).
+pub fn forget_all() {
+    for name in NAMES {
+        let _ = delete_from(name, 0);
+    }
+}
+
 #[tauri::command]
 pub async fn get_secret(name: String) -> Result<Option<String>, String> {
     check_name(&name)?;

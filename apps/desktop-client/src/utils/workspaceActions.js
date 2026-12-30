@@ -32,6 +32,20 @@ export async function openFolderAndResetTerminals() {
   return folderPath
 }
 
+/** Opens a folder from the recent list. A folder that is gone is taken off the list. */
+export async function openRecentFolder(folderPath) {
+  const e = window.electron
+  if (!e) return false
+  if (!(await e.fs.exists(folderPath))) {
+    useStore.getState().forgetRecentFolder(folderPath)
+    useStore.getState().showToast?.(`${folderPath} no longer exists, so it was removed from the list.`)
+    return false
+  }
+  if (!(await confirmUnsaved(useStore.getState().tabs))) return false
+  await switchProject(folderPath)
+  return true
+}
+
 /**
  * Make folderPath the open project. Stops what still works on the old one (AI, debugger,
  * terminals) and clears its tabs, problems, Git state, breakpoints and chat (UI-31, UI-32).
@@ -49,6 +63,7 @@ export async function switchProject(folderPath) {
     } catch { /* already gone */ }
   }
   store.resetProjectState(folderPath)
+  useStore.getState().addRecentFolder?.(folderPath)
 
   let tree = await e.fs.getTree(folderPath)
   // Rust may return the root folder itself

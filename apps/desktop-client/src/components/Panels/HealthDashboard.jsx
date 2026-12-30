@@ -108,13 +108,13 @@ export function HealthDashboard() {
     <div className="flex flex-col h-full bg-aeres-bg text-white overflow-y-auto custom-scrollbar relative animate-fade-in">
       {/* Header */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-aeres-border px-3 bg-aeres-surface/40 backdrop-blur-md sticky top-0 z-10">
-        <span className="text-[11px] font-black uppercase tracking-widest text-aeres-muted flex items-center gap-1.5">
+        <span className="text-[12px] font-black text-aeres-muted flex items-center gap-1.5">
           <Shield size={14} className="text-aeres-violet font-bold" /> Project Health
         </span>
         <button 
           onClick={handleScan} 
           disabled={isScanningHealth || !rootPath}
-          className={`rounded-full border-2 border-black px-2.5 py-0.5 text-[10px] font-extrabold uppercase transition shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] cursor-pointer flex items-center gap-1 ${
+          className={`rounded-full border-2 border-black px-2.5 py-0.5 text-[11px] font-extrabold transition shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] cursor-pointer flex items-center gap-1 ${
             isScanningHealth 
               ? 'bg-aeres-violet/20 text-aeres-violet border-aeres-violet/30'
               : 'bg-aeres-surface text-white hover:bg-aeres-violet hover:text-black'
@@ -152,20 +152,20 @@ export function HealthDashboard() {
             {healthScore !== null ? (
               <>
                 <span className="text-3xl font-black tracking-tighter" style={{ color: scoreColor }}>{healthScore}</span>
-                <span className="text-[11px] font-black text-aeres-muted uppercase tracking-widest mt-1">Score</span>
+                <span className="text-[12px] font-black text-aeres-muted mt-1">Score</span>
               </>
             ) : (
-              <span className="text-[11px] text-aeres-muted font-bold text-center px-4 uppercase tracking-wider leading-relaxed">Not<br/>Scanned</span>
+              <span className="text-[12px] text-aeres-muted font-bold text-center px-4 leading-relaxed">Not<br/>Scanned</span>
             )}
           </div>
         </div>
 
         {/* Status Text */}
         <div className="text-center">
-          <h3 className="text-xs font-black uppercase tracking-wider text-white">
+          <h3 className="text-xs font-black text-white">
             {healthScore === null ? 'Ready to Scan' : healthScore >= 80 ? 'Looking Good!' : healthScore >= 50 ? 'Needs Attention' : 'Critical Issues Found'}
           </h3>
-          <p className="text-[11px] text-aeres-muted mt-1.5 max-w-[200px] leading-relaxed mx-auto">
+          <p className="text-[12px] text-aeres-muted mt-1.5 max-w-[200px] leading-relaxed mx-auto">
             {healthScore === null ? 'Analyze your workspace for vulnerabilities and code smells.' : healthCoverage?.total > healthCoverage?.read ? `The AI read ${healthCoverage.read} of ${healthCoverage.total} files, the most important ones first. The rest was not checked.` : 'The AI read all source files.'}
           </p>
         </div>
@@ -174,7 +174,7 @@ export function HealthDashboard() {
       {/* Issues List */}
       {healthIssues && healthIssues.length > 0 && (
         <div className="flex-1 p-4 space-y-4">
-          <h4 className="text-[11px] font-black uppercase tracking-widest text-aeres-muted mb-2">Detected Issues</h4>
+          <h4 className="text-[12px] font-black text-aeres-muted mb-2">Detected Issues</h4>
           {healthIssues.map((issue, idx) => {
             const isCritical = issue.severity === 'critical'
             const isWarning = issue.severity === 'warning'
@@ -188,22 +188,22 @@ export function HealthDashboard() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className={`text-[11px] font-black uppercase tracking-widest ${isCritical ? 'text-red-400' : isWarning ? 'text-amber-400' : 'text-aeres-violet'}`}>
+                      <span className={`text-[12px] font-black ${isCritical ? 'text-red-400' : isWarning ? 'text-amber-400' : 'text-aeres-violet'}`}>
                         {issue.severity}
                       </span>
-                      <span className="text-[11px] font-mono text-aeres-muted truncate" title={issue.file}>{issue.file.split('/').pop()}</span>
+                      <span className="text-[12px] font-mono text-aeres-muted truncate" title={issue.file}>{issue.file.split('/').pop()}</span>
                     </div>
                     <p className="text-xs font-bold text-white mt-1.5 leading-snug">{issue.message}</p>
                     {issue.suggested_fix && (
                       <div className="mt-3 bg-black/40 rounded-md p-2.5 border border-aeres-border">
-                        <p className="text-[11px] text-aeres-muted italic font-mono">"{issue.suggested_fix}"</p>
+                        <p className="text-[12px] text-aeres-muted italic font-mono">"{issue.suggested_fix}"</p>
                       </div>
                     )}
                     {issue.file && issue.file !== 'System' && <div className="mt-3 flex justify-end">
                       <button 
                         onClick={() => handleFixIssue(issue, idx)}
                         disabled={fixingIssues[idx]}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-black text-[11px] font-black uppercase transition-all shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] ${fixingIssues[idx] ? 'bg-aeres-bg text-aeres-muted cursor-not-allowed' : 'bg-aeres-violet text-black hover:bg-white'}`}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-black text-[12px] font-black transition-all shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] ${fixingIssues[idx] ? 'bg-aeres-bg text-aeres-muted cursor-not-allowed' : 'bg-aeres-violet text-black hover:bg-white'}`}
                       >
                         {fixingIssues[idx] ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wrench className="w-3 h-3" />}
                         {fixingIssues[idx] ? 'Fixing...' : 'Fix Auto'}
@@ -225,8 +225,8 @@ export function HealthDashboard() {
               <CheckCircle size={28} />
             </div>
           </div>
-          <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">Nothing found</h3>
-          <p className="text-[11px] text-aeres-muted max-w-[200px] leading-relaxed">
+          <h3 className="text-xs font-bold text-white mb-1">Nothing found</h3>
+          <p className="text-[12px] text-aeres-muted max-w-[200px] leading-relaxed">
             The AI found no issues in the files it read.
           </p>
         </div>

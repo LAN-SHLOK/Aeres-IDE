@@ -28,7 +28,7 @@ async def rag_query(req: RagQueryRequest):
     """Answer a question using CodebaseAgent (RAG + Context)."""
     agent = CodebaseAgent(root_path=req.root_path)
     try:
-        answer = await agent.answer_question(req.question, req.context, req.history, req.images)
+        answer = await agent.answer_question(req.question, req.context, req.history, req.images, style=req.answer_style)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"The AI could not answer: {e}")
     return {"answer": answer, "source_url": "", "confidence": 0.9}

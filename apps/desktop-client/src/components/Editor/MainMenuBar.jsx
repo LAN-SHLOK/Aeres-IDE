@@ -1,32 +1,31 @@
 import { useState, useRef, useEffect } from 'react'
 import { COMMANDS, runCommand } from '../../commands.js'
-import { useStore } from '../../store.js'
 
 // Names from commands.js; '-' is a line; [title, names] is a submenu
+// Six menus, grouped by what a student wants to do (not a copy of another editor's menu list)
 const MENUS = [
   ['File', ['newFile', 'openFile', 'openFolder', 'newProject', 'newWindow', '-', 'save', 'saveAs', '-', 'saveSession', 'sessions', '-',
     'closeTab', 'closeAllTabs', 'reopenTab', '-',
     ['Preferences', ['settings', 'colorTheme', 'fileIconTheme', 'productIconTheme', 'shortcuts', 'snippets']], '-', 'exit']],
-  ['Edit', ['undo', 'redo', '-', 'cut', 'copy', 'paste', '-', 'find', 'replace', '-', 'comment', 'format', 'rename', 'fold']],
-  ['Selection', ['selectAll', 'nextMatch', 'cursorBelow']],
-  ['View', ['palette', '-', ['Appearance', ['fullScreen', 'zen', 'typewriter', '-', 'zoomIn', 'zoomOut', 'zoomReset']], '-',
+  ['Edit', ['undo', 'redo', '-', 'cut', 'copy', 'paste', '-', 'find', 'replace', '-', 'comment', 'format', 'rename', 'fold', '-',
+    ['Selection', ['selectAll', 'nextMatch', 'cursorBelow']]]],
+  ['View', ['palette', '-', ['Appearance', ['fullScreen', 'zen', 'present', 'typewriter', '-', 'zoomIn', 'zoomOut', 'zoomReset']],
+    ['Go to', ['goToFile', 'goToSymbol', 'goToLine', '-', 'definition', 'implementation', 'references', '-', 'cursorBack', 'cursorForward',
+      'nextEditor', 'previousEditor', 'bracket', '-', 'nextProblem', 'previousProblem']], '-',
     'explorer', 'search', 'sourceControl', 'runAndDebug', 'extensions', 'testing', 'radar', '-', 'browser', '-',
     'problems', 'output', 'toggleTerminal', '-', 'wordWrap']],
-  ['Go', ['cursorBack', 'cursorForward', '-', 'nextEditor', 'previousEditor', '-', 'goToFile', 'goToSymbol', '-',
-    'definition', 'implementation', 'references', '-', 'goToLine', 'bracket', '-', 'nextProblem', 'previousProblem']],
-  ['Run', ['runFile', 'liveServer', '-', 'debugStart', 'debugStop', 'stepOver', 'stepInto', 'stepOut']],
-  ['Terminal', ['newTerminal', 'toggleTerminal', '-', 'runFile', 'runSelection']],
-  ['Aeres AI', ['chat', 'agent', '-', 'modernize', 'health', 'testing', 'problems']],
+  ['Run', ['runFile', 'runSelection', 'liveServer', '-', 'debugStart', 'debugStop', 'stepOver', 'stepInto', 'stepOut', '-', 'newTerminal', 'toggleTerminal']],
+  ['Aeres', ['chat', 'agent', '-', 'modernize', 'health', 'testing', 'problems']],
   ['Help', ['palette', 'docs', 'shortcuts', 'playground', '-', 'releases', 'reportIssue', '-', 'license', 'privacy', '-', 'updates', 'about']],
 ]
 
 function MenuItems({ items, close, className }) {
   const [openSub, setOpenSub] = useState(null)
-  const itemClass = 'w-full flex items-center justify-between px-4 py-1.5 text-[12px] text-slate-300 hover:bg-violet-600/30 hover:text-white focus:bg-violet-600/30 focus:text-white focus:outline-none transition-colors group'
+  const itemClass = 'aeres-menu-item w-full flex items-center justify-between px-3 py-1.5 text-[13px] rounded-lg focus:outline-none group'
   return (
-    <div role="menu" className={`absolute bg-slate-900/95 backdrop-blur-lg border border-slate-700/50 py-1 shadow-2xl rounded-sm ${className}`}>
+    <div role="menu" className={`aeres-ink-card absolute p-1 ${className}`}>
       {items.map((item, i) => {
-        if (item === '-') return <div key={i} role="separator" className="my-1 border-b border-slate-800/50" />
+        if (item === '-') return <div key={i} role="separator" className="my-1 mx-2 border-b-2 border-dashed border-aeres-border" />
         if (Array.isArray(item)) {
           return (
             <div key={item[0]} className="relative" onMouseEnter={() => setOpenSub(i)} onMouseLeave={() => setOpenSub(null)}>
@@ -42,7 +41,7 @@ function MenuItems({ items, close, className }) {
         return (
           <button key={i} role="menuitem" className={itemClass} onClick={() => { close(); runCommand(item) }}>
             <span>{command.label}</span>
-            <span className="text-[12px] text-slate-400 group-hover:text-white/80 ml-4 whitespace-nowrap">{command.keys}</span>
+            <span className="aeres-menu-keys ml-4 whitespace-nowrap text-[12px]">{command.keys}</span>
           </button>
         )
       })}
@@ -50,10 +49,10 @@ function MenuItems({ items, close, className }) {
   )
 }
 
+/** The menus. Shown inside the title bar, so the window has one bar less. */
 export default function MainMenuBar() {
   const [activeMenu, setActiveMenu] = useState(null)
   const menuRef = useRef(null)
-  const rootPath = useStore((s) => s.rootPath)
   const close = () => setActiveMenu(null)
 
   useEffect(() => {
@@ -81,31 +80,24 @@ export default function MainMenuBar() {
   }, [activeMenu])
 
   return (
-    <div className="flex items-center h-8 bg-slate-900/50 backdrop-blur-xl border-b border-slate-800/50 select-none z-40" ref={menuRef}>
-      <div role="menubar" className="flex items-center h-full ml-2">
+    <div className="flex items-center h-full select-none" ref={menuRef}>
+      <div role="menubar" aria-label="Menus" className="flex items-center h-full gap-0.5">
         {MENUS.map(([name, items]) => (
-          <div key={name} className="relative h-full">
+          <div key={name} className="relative h-full flex items-center">
             <button
               role="menuitem"
               aria-haspopup="menu"
               aria-expanded={activeMenu === name}
-              className={`px-3 h-full text-[12px] text-slate-300 hover:bg-white/5 transition-colors ${activeMenu === name ? 'bg-white/5' : ''}`}
+              className={`aeres-menu-top h-7 px-2.5 rounded-lg text-[13px] font-semibold ${activeMenu === name ? 'is-open' : ''}`}
               onMouseEnter={() => activeMenu && setActiveMenu(name)}
               onClick={() => setActiveMenu(activeMenu === name ? null : name)}
             >
               {name}
             </button>
-            {activeMenu === name && <MenuItems items={items} close={close} className="left-0 top-full z-[1000] w-72" />}
+            {activeMenu === name && <MenuItems items={items} close={close} className="left-0 top-full mt-1 z-[1000] w-72" />}
           </div>
         ))}
       </div>
-
-      <div className="flex-1 flex items-center justify-center pointer-events-none">
-         <span className="text-[12px] text-slate-500 font-medium opacity-60 italic">
-            {rootPath ? rootPath.split(/[/\\]/).pop() : 'Aeres IDE'}
-         </span>
-      </div>
-
     </div>
   )
 }

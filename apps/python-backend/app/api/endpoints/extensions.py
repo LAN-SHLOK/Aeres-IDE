@@ -34,7 +34,7 @@ async def get_marketplace():
 
 @router.post("/installed")
 async def get_installed(body: dict):
-    """Scans the local extensions/ directory for installed extensions."""
+    """Extensions installed in the project (extensions/<id>/manifest.json), with name and description."""
     workspace_root = body.get("rootPath")
     if not workspace_root:
         return []
@@ -44,18 +44,27 @@ async def get_installed(body: dict):
     installed = []
     
     if os.path.exists(ext_dir):
-        for entry in os.listdir(ext_dir):
-            full_path = os.path.join(ext_dir, entry)
-            if os.path.isdir(full_path):
-                # Verify manifest exists
-                if os.path.exists(os.path.join(full_path, "manifest.json")):
-                    installed.append(entry)
-                    
+        for entry in sorted(os.listdir(ext_dir)):
+            manifest_path = os.path.join(ext_dir, entry, "manifest.json")
+            if not os.path.isfile(manifest_path):
+                continue
+            # Name and description come from the manifest, so extensions loaded from a folder can be shown too
+            try:
+                with open(manifest_path, "r", encoding="utf-8") as f:
+                    manifest = json.load(f)
+                if not isinstance(manifest, dict):
+                    manifest = {}
+            except Exception:
+                manifest = {}
+            text = lambda key, default="": str(manifest.get(key) or default)[:300]
+            installed.append({"id": entry, "name": text("name", entry), "desc": text("desc", text("description")),
+                              "author": text("author")})
+
     return installed
 
 @router.post("/install")
 async def install_extension(body: dict):
-    """Simulates downloading an extension to the local directory."""
+    """Writes a built-in extension into <project>/extensions/<id>/."""
     ext_id = body.get("id")
     workspace_root = body.get("rootPath")
     

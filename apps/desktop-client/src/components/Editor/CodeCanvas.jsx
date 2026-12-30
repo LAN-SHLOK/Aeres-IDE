@@ -1,4 +1,5 @@
 import { registerMergeConflicts } from '../../utils/mergeConflicts.js'
+import { explainPrompt } from '../../utils/explain.js'
 import { registerLanguageFeatures } from '../../utils/languageFeatures.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -15,12 +16,16 @@ import { requestCloseTab, saveTab, tabReadyToRun } from '../../utils/fileActions
 import { debugCommand, startDebugging, stopDebugging } from '../../utils/dapClient.js'
 import { sameText } from '../../utils/paths.js'
 import { applyOutsideText } from '../../utils/editorSync.js'
+import { setting } from '../../utils/settingsDefaults.js'
+import { useReducedMotion } from '../../utils/motion.js'
 
 export default function CodeCanvas() {
   const tabs = useStore((s) => s.tabs)
   const activeTabId = useStore((s) => s.activeTabId)
   const setTabContent = useStore((s) => s.setTabContent)
   const editorSettings = useStore(s => s.editorSettings)
+  const opt = (key) => setting(editorSettings, key)
+  const reduceMotion = useReducedMotion()
   const isAeresMode = useStore(s => s.isAeresMode)
   const openTab = useStore(s => s.openTab)
   const batchModernizeState = useStore((s) => s.batchModernizeState)
@@ -93,6 +98,8 @@ export default function CodeCanvas() {
     const themeColors = {
       'cutie-dark': { background: '#130f26', foreground: '#fffdf9' },
       'cutie-light': { background: '#fdfbf7', foreground: '#32283c' },
+      'cutie-paper': { background: '#ffffff', foreground: '#111111' },
+      'cutie-contrast': { background: '#000000', foreground: '#ffffff' },
       dark: { background: '#020617', foreground: '#f1f5f9' },
       cyberpunk: { background: '#050508', foreground: '#00ffff' },
       nord: { background: '#1b222d', foreground: '#d8dee9' },
@@ -101,25 +108,33 @@ export default function CodeCanvas() {
       amethyst: { background: '#0f0b1b', foreground: '#faf5ff' },
       aeres: { background: '#120e24', foreground: '#fffdf9' }
     }
+    // Code colours of the Cutie family. Comments are 4.5:1 or more; line numbers 3:1 or more
+    const cutieCode = {
+      'cutie-dark': { comment: '8e85aa', keyword: 'ffb3c1', string: '6ee7b7', number: 'fef08a', cursor: '#ffb3c1', line: '#7b6fa0', lineActive: '#d8b4fe' },
+      'cutie-light': { comment: '6f6479', keyword: '9333ea', string: '047857', number: 'b45309', cursor: '#e0577a', line: '#8f8499', lineActive: '#7a35c9' },
+      'cutie-paper': { comment: '5c5466', keyword: '7e22ce', string: '065f46', number: '92400e', cursor: '#000000', line: '#6e6458', lineActive: '#111111' },
+      'cutie-contrast': { comment: 'c9c1dd', keyword: 'ffc2d1', string: '86efac', number: 'fde68a', cursor: '#ffe066', line: '#a99fc9', lineActive: '#ffffff' },
+    }
 
     Object.entries(themeColors).forEach(([themeId, config]) => {
+      const c = cutieCode[themeId]
       monaco.editor.defineTheme(themeId, {
-        base: themeId === 'cutie-light' ? 'vs' :
-         'vs-dark',
+        base: themeId === 'cutie-light' || themeId === 'cutie-paper' ? 'vs' :
+         themeId === 'cutie-contrast' ? 'hc-black' : 'vs-dark',
         inherit: true,
         rules: [
-          { token: 'comment', foreground: themeId === 'cutie-dark' ? '8e85aa' : themeId === 'cutie-light' ? '8a7f93' : themeId === 'aeres' ? '8e85aa' : '6272a4', fontStyle: 'italic' },
-          { token: 'keyword', foreground: themeId === 'cutie-dark' ? 'ffb3c1' : themeId === 'cutie-light' ? 'a855f7' : themeId === 'retro' ? '33ff33' : themeId === 'cyberpunk' ? 'ff007f' : themeId === 'aeres' ? 'ffb3c1' : 'a855f7', fontStyle: 'bold' },
-          { token: 'string', foreground: themeId === 'cutie-dark' ? '6ee7b7' : themeId === 'cutie-light' ? '059669' : themeId === 'retro' ? '00ff00' : themeId === 'aeres' ? '6ee7b7' : '50fa7b' },
-          { token: 'number', foreground: themeId === 'cutie-dark' ? 'fef08a' : themeId === 'cutie-light' ? 'd97706' : themeId === 'aeres' ? 'fef08a' : 'b5cea8' }
+          { token: 'comment', foreground: c ? c.comment : themeId === 'aeres' ? '8e85aa' : '6272a4', fontStyle: 'italic' },
+          { token: 'keyword', foreground: c ? c.keyword : themeId === 'retro' ? '33ff33' : themeId === 'cyberpunk' ? 'ff007f' : themeId === 'aeres' ? 'ffb3c1' : 'a855f7', fontStyle: 'bold' },
+          { token: 'string', foreground: c ? c.string : themeId === 'retro' ? '00ff00' : themeId === 'aeres' ? '6ee7b7' : '50fa7b' },
+          { token: 'number', foreground: c ? c.number : themeId === 'aeres' ? 'fef08a' : 'b5cea8' }
         ],
         colors: {
           'editor.background': config.background,
           'editor.foreground': config.foreground,
-          'editorCursor.foreground': themeId === 'cutie-dark' ? '#ffb3c1' : themeId === 'cutie-light' ? '#ff8ba7' : themeId === 'aeres' ? '#ffb3c1' : config.foreground,
+          'editorCursor.foreground': c ? c.cursor : themeId === 'aeres' ? '#ffb3c1' : config.foreground,
           'editor.lineHighlightBackground': config.background + '20',
-          'editorLineNumber.foreground': themeId === 'cutie-dark' ? '#4a3f68' : themeId === 'cutie-light' ? '#a59cae' : themeId === 'aeres' ? '#4a3f68' : '#4b5563',
-          'editorLineNumber.activeForeground': themeId === 'cutie-dark' ? '#d8b4fe' : themeId === 'cutie-light' ? '#c084fc' : themeId === 'aeres' ? '#d8b4fe' : '#7c3aed'
+          'editorLineNumber.foreground': c ? c.line : themeId === 'aeres' ? '#4a3f68' : '#4b5563',
+          'editorLineNumber.activeForeground': c ? c.lineActive : themeId === 'aeres' ? '#d8b4fe' : '#7c3aed'
         }
       })
     })
@@ -244,11 +259,10 @@ export default function CodeCanvas() {
 
   const handleExplain = () => {
     if (!activeTab) return
-    const sel = getSelectedTextOrAll()
-    const prompt = sel.length < 200 
-      ? `Explain this file: @${activeTab.name}`
-      : `Explain this specific code snippet:\n\`\`\`${activeTab.language || 'javascript'}\n${sel}\n\`\`\``
-    askChat('chat', prompt)
+    const editor = editorRef.current
+    const range = editor?.getSelection()
+    const selected = range && !range.isEmpty() ? editor.getModel()?.getValueInRange(range) : ''
+    askChat('chat', explainPrompt(activeTab, selected))
   }
 
 
@@ -470,22 +484,8 @@ export default function CodeCanvas() {
   }, [editorLoaded, activeTab, activeTabId, localContent, handleCut, handleCopy, handlePaste, handleRunFile, handleOpenLiveServer])
 
 
-  // ESLint Extension Diagnostics
-  // Real diagnostics are provided by the LSP listener in App.jsx.
-  // If the ESLint extension is toggled off, clear any stale markers for the active file.
-  const hasEslint = installedExtensions.includes('eslint') && !disabledExtensions.includes('eslint')
+  // Diagnostics come from the LSP listener in App.jsx
   const fileDiagnostics = useStore(s => activeTab?.path ? s.diagnostics[activeTab.path] : null)
-  
-  useEffect(() => {
-    if (!activeTab) return
-    if (!hasEslint) {
-      // Clear any eslint markers when the extension is disabled
-      const store = useStore.getState()
-      const existing = store.diagnostics[activeTab.path] || []
-      const nonEslint = existing.filter(m => !m.message?.startsWith('eslint('))
-      store.setDiagnostics(activeTab.path, nonEslint)
-    }
-  }, [activeTab?.path, hasEslint])
 
   // Apply LSP Diagnostics to Monaco
   useEffect(() => {
@@ -508,6 +508,7 @@ export default function CodeCanvas() {
   }, [activeTab?.path, activeTab?.language, editorLoaded])
 
   const autoSave = editorSettings.autoSave || 'afterDelay'
+  const autoSaveDelay = setting(editorSettings, 'autoSaveDelay')
   useEffect(() => {
     if (autoSave !== 'onFocusChange' && autoSave !== 'onWindowChange') return
     const saveAll = () => {
@@ -525,9 +526,9 @@ export default function CodeCanvas() {
       for (const tab of useStore.getState().tabs) {
         if (tab.isDirty) saveTab(tab.id, { auto: true })
       }
-    }, 1000)
+    }, autoSaveDelay)
     return () => clearTimeout(timeoutId)
-  }, [tabs, autoSave])
+  }, [tabs, autoSave, autoSaveDelay])
 
   useEffect(() => {
     const editor = editorRef.current
@@ -586,7 +587,7 @@ export default function CodeCanvas() {
               showIfCollapsed: true,
               after: {
                 content: `    ${blame.author}, ${date} • ${blame.summary}`,
-                inlineClassName: 'text-slate-500 italic text-[11px] opacity-40 ml-4 pointer-events-none select-none'
+                inlineClassName: 'text-slate-500 italic text-[12px] opacity-40 ml-4 pointer-events-none select-none'
               }
             }
           }])
@@ -643,11 +644,8 @@ export default function CodeCanvas() {
 
       {/* Toolbar */}
       <div className="flex h-8 shrink-0 items-center gap-3 border-b border-aeres-border bg-aeres-surface px-3">
-        <span className="truncate text-xs text-aeres-muted">
+        <span className="truncate text-[12px] text-aeres-muted" title={activeTab.path}>
           {(activeTab.path || activeTab.name || 'Untitled').split(/[/\\]/).slice(-2).join('/')}
-        </span>
-        <span className="rounded bg-aeres-violet/20 px-1.5 py-px text-[11px] font-medium text-aeres-violet">
-          {activeTab.language}
         </span>
         <div className="flex items-center gap-1 shrink-0">
           <button
@@ -678,7 +676,7 @@ export default function CodeCanvas() {
             path={activeTab.path}
             language={activeTab.language}
             defaultValue={activeTab.content || ''}
-            theme={theme?.includes('light') ? 'vs' : 'vs-dark'}
+            theme={theme?.includes('light') || theme === 'cutie-paper' ? 'vs' : 'vs-dark'}
             onChange={handleChange}
             onMount={(editor, monaco) => {
               editorRef.current = editor
@@ -1346,36 +1344,48 @@ export default function CodeCanvas() {
               })
             }}
             options={{
-              fontFamily: editorSettings.fontFamily,
-              fontSize: editorSettings.fontSize,
-              lineHeight: editorSettings.lineHeight,
-              tabSize: editorSettings.tabSize,
-              wordWrap: editorSettings.wordWrap,
-              minimap: { enabled: editorSettings.minimap },
+              fontFamily: opt('fontFamily'),
+              fontSize: opt('fontSize'),
+              lineHeight: opt('lineHeight'),
+              fontLigatures: opt('fontLigatures'),
+              tabSize: opt('tabSize'),
+              insertSpaces: opt('useSpaces'),
+              detectIndentation: false,
+              wordWrap: opt('wordWrap'),
+              wordWrapColumn: opt('wordWrapColumn'),
+              rulers: opt('ruler') > 0 ? [opt('ruler')] : [],
+              lineNumbers: opt('lineNumbers'),
+              minimap: { enabled: opt('minimap') },
+              renderWhitespace: opt('renderWhitespace'),
               automaticLayout: true,
               // Not loaded from disk yet: typing now would replace the real file
               readOnly: activeTab.content === undefined,
               contextmenu: false,
               fixedOverflowWidgets: true,
-              formatOnType: true,
-              formatOnPaste: true,
+              formatOnType: opt('formatOnType'),
+              formatOnPaste: opt('formatOnPaste'),
               wordBasedSuggestions: 'allDocuments',
+              quickSuggestions: opt('quickSuggestions'),
+              suggestOnTriggerCharacters: opt('quickSuggestions'),
               suggest: {
                 showWords: true,
                 snippetsPreventQuickSuggestions: false,
               },
-              bracketPairColorization: { enabled: true },
-              autoClosingBrackets: 'always',
-              autoClosingQuotes: 'always',
-              renderLineHighlight: 'all',
-              guides: { bracketPairs: true, indentation: true },
-              cursorBlinking: 'smooth',
-              cursorSmoothCaretAnimation: 'on',
-              smoothScrolling: true,
-              folding: true,
+              bracketPairColorization: { enabled: opt('bracketPairColorization') },
+              autoClosingBrackets: opt('autoClosingBrackets'),
+              autoClosingQuotes: opt('autoClosingBrackets'),
+              renderLineHighlight: opt('renderLineHighlight'),
+              guides: { bracketPairs: opt('indentGuides'), indentation: opt('indentGuides') },
+              cursorStyle: opt('cursorStyle'),
+              cursorBlinking: reduceMotion && opt('cursorBlinking') !== 'solid' ? 'blink' : opt('cursorBlinking'),
+              cursorSmoothCaretAnimation: opt('smoothCaret') && !reduceMotion ? 'on' : 'off',
+              smoothScrolling: opt('smoothScrolling') && !reduceMotion,
+              stickyScroll: { enabled: opt('stickyScroll') },
+              scrollBeyondLastLine: opt('scrollBeyondLastLine'),
+              folding: opt('folding'),
               glyphMargin: true, // where breakpoint dots are drawn
               links: true,
-              mouseWheelZoom: true,
+              mouseWheelZoom: opt('mouseWheelZoom'),
               acceptSuggestionOnCommitCharacter: true,
               acceptSuggestionOnEnter: 'smart',
               snippetSuggestions: 'inline',
@@ -1407,7 +1417,7 @@ export default function CodeCanvas() {
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
                   Open with Live Server
                 </span>
-                <span className="text-[11px] opacity-65 font-mono">Alt+L</span>
+                <span className="text-[12px] opacity-65 font-mono">Alt+L</span>
               </button>
               <div className="h-[1px] bg-black/25 my-1" />
             </>
@@ -1424,7 +1434,7 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Go to Definition</span>
-            <span className="text-[11px] opacity-65 font-mono">F12</span>
+            <span className="text-[12px] opacity-65 font-mono">F12</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.goToTypeDefinition'); setContextMenu({ visible: false }) }}
@@ -1443,14 +1453,14 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Go to Implementations</span>
-            <span className="text-[11px] opacity-65 font-mono">Ctrl+F12</span>
+            <span className="text-[12px] opacity-65 font-mono">Ctrl+F12</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.goToReferences'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Go to References</span>
-            <span className="text-[11px] opacity-65 font-mono">Shift+F12</span>
+            <span className="text-[12px] opacity-65 font-mono">Shift+F12</span>
           </button>
 
           {/* Peek Submenu */}
@@ -1460,7 +1470,7 @@ export default function CodeCanvas() {
               className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs rounded-xl transition-all ${activePeekSubmenu ? 'bg-aeres-violet/20 text-violet-400 font-bold' : 'text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold'}`}
             >
               <span>Peek</span>
-              <span className={`text-[11px] opacity-65 transition-transform ${activePeekSubmenu ? 'rotate-90' : ''}`}>▸</span>
+              <span className={`text-[12px] opacity-65 transition-transform ${activePeekSubmenu ? 'rotate-90' : ''}`}>▸</span>
             </button>
             {activePeekSubmenu && (
               <div className="pl-3 pr-1 py-1 flex flex-col gap-1 border-l-2 border-violet-500/20 ml-3.5 my-1 bg-black/10 rounded-r-xl animate-in slide-in-from-top-1 duration-100">
@@ -1485,7 +1495,7 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Find All References</span>
-            <span className="text-[11px] opacity-65 font-mono">Shift+Alt+F12</span>
+            <span className="text-[12px] opacity-65 font-mono">Shift+Alt+F12</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.goToImplementation'); setContextMenu({ visible: false }) }}
@@ -1498,7 +1508,7 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Show Call Hierarchy</span>
-            <span className="text-[11px] opacity-65 font-mono">Shift+Alt+H</span>
+            <span className="text-[12px] opacity-65 font-mono">Shift+Alt+H</span>
           </button>
 
           <div className="h-[1px] bg-black/25 my-1" />
@@ -1535,35 +1545,35 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Rename Symbol</span>
-            <span className="text-[11px] opacity-65 font-mono">F2</span>
+            <span className="text-[12px] opacity-65 font-mono">F2</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.changeAll'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Change All Occurrences</span>
-            <span className="text-[11px] opacity-65 font-mono">Ctrl+F2</span>
+            <span className="text-[12px] opacity-65 font-mono">Ctrl+F2</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.formatDocument'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Format Document</span>
-            <span className="text-[11px] opacity-65 font-mono">Shift+Alt+F</span>
+            <span className="text-[12px] opacity-65 font-mono">Shift+Alt+F</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.refactor'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Refactor...</span>
-            <span className="text-[11px] opacity-65 font-mono">Ctrl+Shift+R</span>
+            <span className="text-[12px] opacity-65 font-mono">Ctrl+Shift+R</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.sourceAction'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Source Action...</span>
-            <span className="text-[11px] opacity-65 font-mono">Alt+Insert</span>
+            <span className="text-[12px] opacity-65 font-mono">Alt+Insert</span>
           </button>
 
           <div className="h-[1px] bg-black/25 my-1" />
@@ -1573,21 +1583,21 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Cut</span>
-            <span className="text-[11px] opacity-65 font-mono">Ctrl+X</span>
+            <span className="text-[12px] opacity-65 font-mono">Ctrl+X</span>
           </button>
           
           <button onClick={() => { handleCopy(); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Copy</span>
-            <span className="text-[11px] opacity-65 font-mono">Ctrl+C</span>
+            <span className="text-[12px] opacity-65 font-mono">Ctrl+C</span>
           </button>
           
           <button onClick={() => { handlePaste(); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Paste</span>
-            <span className="text-[11px] opacity-65 font-mono">Ctrl+V</span>
+            <span className="text-[12px] opacity-65 font-mono">Ctrl+V</span>
           </button>
 
           <div className="h-[1px] bg-black/25 my-1" />
@@ -1597,7 +1607,7 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Command Palette...</span>
-            <span className="text-[11px] opacity-65 font-mono">Ctrl+Shift+P</span>
+            <span className="text-[12px] opacity-65 font-mono">Ctrl+Shift+P</span>
           </button>
 
           <div className="h-[1px] bg-black/25 my-1" />
@@ -1616,7 +1626,7 @@ export default function CodeCanvas() {
       {codeSnapData.visible && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/70 backdrop-blur-md p-6">
           <div className="relative max-w-2xl w-full bg-[#13141f] border-2 border-black rounded-3xl overflow-hidden shadow-[2px_2px_0px_#000] p-6 animate-scale-up">
-            <h3 className="text-sm font-extrabold uppercase tracking-wider text-aeres-violet mb-4 flex items-center gap-2">
+            <h3 className="text-sm font-extrabold text-aeres-violet mb-4 flex items-center gap-2">
               <Camera size={18} /> Aeres CodeSnap
             </h3>
             
@@ -1629,7 +1639,7 @@ export default function CodeCanvas() {
                   <div className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
                   <div className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
                   <div className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
-                  <span className="text-[11px] text-slate-400 font-mono ml-2">{codeSnapData.fileName}</span>
+                  <span className="text-[12px] text-slate-400 font-mono ml-2">{codeSnapData.fileName}</span>
                 </div>
                 {/* Code Body */}
                 <pre className="text-xs text-white leading-relaxed font-mono whitespace-pre overflow-x-auto max-h-72 p-1">

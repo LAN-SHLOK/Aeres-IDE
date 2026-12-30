@@ -125,7 +125,7 @@ const DOCUMENTATION_SECTIONS = [
         content: (
           <div>
             <p className="text-white/70 leading-relaxed text-sm font-semibold mb-6">
-              Aeres IDE requires three components: Node.js (v18+), Python 3.10+, and Rust with the Tauri CLI. Follow these steps to get the full IDE running locally.
+              Aeres IDE needs Node.js 20.19+ or 22.12+, Python 3.11 to 3.13, and Rust. The commands below work in Windows PowerShell, macOS and Linux.
             </p>
 
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">1. Clone the Repository</h3>
@@ -139,23 +139,22 @@ const DOCUMENTATION_SECTIONS = [
               The backend is a Python FastAPI server that powers all AI features, LSP bridging, and code analysis:
             </p>
             <pre className="bg-[#09090e] border border-white/10 shadow-[3px_3px_0px_#000000] rounded-3xl p-4 font-mono text-xs text-white font-extrabold select-all mb-8 leading-relaxed text-left">
-              cd apps/python-backend<br />
-              python -m venv venv<br />
-              venv\Scripts\activate     # Windows<br />
-              pip install -r requirements.txt<br />
+              # Makes the venv and installs the packages<br />
+              npm run setup<br />
               <br />
-              # Add your API key<br />
-              echo GROQ_API_KEY=your_key_here &gt; .env<br />
+              # Optional: a key for working on Aeres itself (UTF-8, so the backend can read it)<br />
+              # Windows PowerShell:<br />
+              Set-Content apps/python-backend/.env 'GROQ_API_KEY=your_key_here' -Encoding ascii<br />
+              # macOS and Linux:<br />
+              printf 'GROQ_API_KEY=your_key_here\n' &gt; apps/python-backend/.env<br />
               <br />
               # Start the server<br />
-              python main.py
+              npm run dev:backend
             </pre>
 
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">3. Start the Tauri Frontend</h3>
             <pre className="bg-[#09090e] border border-white/10 shadow-[3px_3px_0px_#000000] rounded-3xl p-4 font-mono text-xs text-white font-extrabold select-all mb-8 leading-relaxed text-left">
-              cd apps/desktop-client<br />
-              npm install<br />
-              npm run dev
+              npm run dev:desktop
             </pre>
 
             <div className="my-8 flex gap-4 p-5 rounded-3xl bg-[#13141f] border border-white/10 shadow-[4px_4px_0px_#000000]">
@@ -291,15 +290,16 @@ const DOCUMENTATION_SECTIONS = [
 
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">Agent Tool-Use Loop</h3>
             <p className="text-white/60 text-xs font-semibold leading-relaxed font-sans mb-6 text-left">
-              The AI agent operates in a tool-use loop with the AI model you chose. It can invoke the following tools autonomously:
+              The AI agent works in a tool-use loop with the AI model you chose. Its main tools are below. Changing a file, running a command and opening a browser always wait for your approval.
             </p>
             <ul className="list-disc pl-6 space-y-2 text-white/60 text-xs font-bold leading-relaxed font-sans mb-8 text-left">
               <li><strong>read_file:</strong> Read files in your workspace to understand context.</li>
-              <li><strong>edit_file:</strong> Apply surgical line-range edits using unified diffs.</li>
-              <li><strong>create_file:</strong> Create new files in your project.</li>
-              <li><strong>run_command:</strong> Run a shell command after you approve it.</li>
-              <li><strong>search_codebase:</strong> Search across all workspace files using ripgrep-style matching.</li>
+              <li><strong>edit_file / multi_edit_file:</strong> Replace exact pieces of a file. You see the change and accept or reject it.</li>
+              <li><strong>write_file:</strong> Create a new file, or replace a whole file after you accept it.</li>
+              <li><strong>run_command / run_in_terminal:</strong> Run a shell command after you approve it.</li>
+              <li><strong>search_code, semantic_search, find_symbol:</strong> Find text, related code or a definition in your project.</li>
               <li><strong>list_directory:</strong> Browse the file tree to discover project structure.</li>
+              <li><strong>ask_user, create_plan:</strong> Ask you a question, or show a plan before larger work.</li>
             </ul>
 
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">RAG Engine</h3>

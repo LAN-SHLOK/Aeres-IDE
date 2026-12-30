@@ -16,8 +16,10 @@ import './fonts.css'
 import './index.css'
 import { loader } from '@monaco-editor/react'
 import { useStore } from './store.js'
+import { startExtensionAutoload } from './utils/extensionAutoload.js'
 
 window.electron?.ai?.choose(useStore.getState().editorSettings.ai)
+startExtensionAutoload()
 
 // Use the copy of Monaco bundled with the app (see vite.config.js) so the editor works offline.
 loader.config({ paths: { vs: new URL('./monaco/vs', document.baseURI).href } })

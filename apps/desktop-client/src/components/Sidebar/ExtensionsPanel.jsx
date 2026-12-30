@@ -4,9 +4,11 @@ import { useStore } from '../../store.js'
 export default function ExtensionsPanel() {
   const installed = useStore((s) => s.installedExtensions || [])
   const disabled = useStore((s) => s.disabledExtensions || [])
+  const extensionInfo = useStore((s) => s.extensionInfo || {})
   const install = useStore((s) => s.installExtension)
   const uninstall = useStore((s) => s.uninstallExtension)
   const toggleDisable = useStore((s) => s.toggleDisableExtension)
+  const refreshExtensions = useStore((s) => s.refreshExtensions)
 
   const [downloadingIds, setDownloadingIds] = useState([])
   const [runningIds, setRunningIds] = useState([])
@@ -15,30 +17,27 @@ export default function ExtensionsPanel() {
   const [localPath, setLocalPath] = useState('')
   const [marketplace, setMarketplace] = useState([])
   const rootPath = useStore((s) => s.rootPath)
-  const setInstalled = useStore((s) => s.setInstalledExtensions) // Will add this to store.js
 
   useEffect(() => {
     if (!window.electron?.extensions) return
     window.electron.extensions.marketplace()
-      .then(res => setMarketplace(res))
-      .catch(err => console.error("Failed to load marketplace:", err))
-      
-    if (rootPath) {
-      window.electron.extensions.installed(rootPath)
-        .then(res => {
-          if (setInstalled) setInstalled(res)
-        })
-        .catch(err => console.error("Failed to load installed:", err))
-    }
-  }, [rootPath])
+      .then((res) => setMarketplace(Array.isArray(res) ? res : []))
+      .catch((err) => console.error('Failed to load built-in extensions:', err))
+  }, [])
 
-  const handleInstall = (id) => {
+  // Pick up extensions added or removed in the project folder since the last look
+  useEffect(() => {
+    if (rootPath) refreshExtensions()
+  }, [rootPath, refreshExtensions])
+
+  const handleInstall = async (id) => {
     if (downloadingIds.includes(id)) return
-    setDownloadingIds(prev => [...prev, id])
-    setTimeout(() => {
-      install(id)
-      setDownloadingIds(prev => prev.filter(x => x !== id))
-    }, 1500)
+    setDownloadingIds((prev) => [...prev, id])
+    try {
+      await install(id)
+    } finally {
+      setDownloadingIds((prev) => prev.filter((x) => x !== id))
+    }
   }
 
   const handleRun = async (id) => {
@@ -58,40 +57,47 @@ export default function ExtensionsPanel() {
     }
   }
 
-  
   const handleLoadLocal = async () => {
-    if (!localPath || !window.electron?.extensions || !rootPath) return
+    if (!localPath || !window.electron?.extensions) return
+    if (!rootPath) {
+      useStore.getState().showToast('Open a project folder first: extensions are saved in the project.', 'error')
+      return
+    }
     try {
       const res = await window.electron.extensions.loadLocal(localPath, rootPath)
       if (res && res.success) {
         setLoadLocalOpen(false)
         setLocalPath('')
-        if (setInstalled) {
-          const updated = await window.electron.extensions.installed(rootPath)
-          setInstalled(updated)
-        }
+        await refreshExtensions()
+        if (res.id && window.aeresExtensionHost) await window.aeresExtensionHost.loadExtension(res.id)
       }
     } catch (e) {
       useStore.getState().showToast(`The extension could not be loaded: ${e.message}`, 'error')
     }
   }
 
-  const filteredMarketplace = marketplace.filter(e => {
-    const matchesSearch = e.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          e.desc.toLowerCase().includes(searchQuery.toLowerCase())
-    return matchesSearch
-  })
+  const query = searchQuery.toLowerCase()
+  const matches = (e) => (e.name || '').toLowerCase().includes(query) || (e.desc || '').toLowerCase().includes(query)
+  const filteredMarketplace = marketplace.filter(matches)
+  // Every installed extension, also ones loaded from a folder that are not built in
+  const installedList = installed
+    .map((id) => {
+      const builtIn = marketplace.find((e) => e.id === id)
+      const info = extensionInfo[id]
+      return { id, author: '', desc: '', ...info, ...builtIn, name: builtIn?.name || info?.name || id }
+    })
+    .filter(matches)
 
   return (
     <div className="flex flex-col h-full bg-aeres-bg border-r border-aeres-border">
       <div className="flex-none p-4 flex flex-col gap-3 relative z-10">
         <div className="flex items-center justify-between">
-          <h2 className="text-[12px] font-bold text-aeres-text tracking-widest uppercase">Extensions</h2>
+          <h2 className="text-[12px] font-bold text-aeres-text ">Extensions</h2>
           <button 
             onClick={() => setLoadLocalOpen(!loadLocalOpen)}
-            className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#7C3AED]/20 text-[#7C3AED] hover:bg-[#7C3AED]/40 border border-[#7C3AED]/30 transition-colors"
+            className="px-2 py-0.5 rounded-full text-[12px] font-bold bg-[#7C3AED]/20 text-[#7C3AED] hover:bg-[#7C3AED]/40 border border-[#7C3AED]/30 transition-colors"
           >
-            + Load Local
+            Load from folder
           </button>
         </div>
         {loadLocalOpen && (
@@ -101,11 +107,11 @@ export default function ExtensionsPanel() {
               value={localPath}
               onChange={(e) => setLocalPath(e.target.value)}
               placeholder="C:\\Path\\To\\Extension" 
-              className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] focus:border-[#7C3AED] outline-none text-white"
+              className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[12px] focus:border-[#7C3AED] outline-none text-white"
             />
             <button 
               onClick={handleLoadLocal}
-              className="px-2 py-1 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[11px] font-bold rounded"
+              className="px-2 py-1 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[12px] font-bold rounded"
             >
               Load
             </button>
@@ -115,7 +121,7 @@ export default function ExtensionsPanel() {
           type="text" 
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search Extensions in Marketplace..." 
+          placeholder="Search built-in extensions" 
           className="w-full bg-slate-950 border border-aeres-border rounded px-3 py-1.5 text-xs focus:border-aeres-violet outline-none transition-colors placeholder:text-aeres-muted text-aeres-text shadow-inner"
         />
       </div>
@@ -123,9 +129,9 @@ export default function ExtensionsPanel() {
       <div className="flex-1 overflow-y-auto p-2 space-y-4 no-scrollbar">
         {/* SECTION 1: INSTALLED EXTENSIONS */}
         <div>
-          <p className="px-2 text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Installed ({installed.length})</p>
+          <p className="px-2 text-[12px] font-bold text-slate-500 mb-1.5">Installed ({installed.length})</p>
           <div className="space-y-1.5">
-            {filteredMarketplace.filter(e => installed.includes(e.id)).map(ext => {
+            {installedList.map(ext => {
               const isDisabled = disabled.includes(ext.id)
               return (
                 <div key={ext.id} className="flex flex-col p-3 rounded-lg border border-slate-800 bg-slate-900/40 cursor-default transition-all group">
@@ -135,20 +141,20 @@ export default function ExtensionsPanel() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <h3 className="text-xs font-bold text-white truncate">{ext.name}</h3>
-                      <p className="text-[11px] text-slate-400 truncate mt-0.5">{ext.desc}</p>
+                      <p className="text-[12px] text-slate-400 truncate mt-0.5">{ext.desc}</p>
                       <div className="flex items-center gap-2 mt-2.5">
-                        <span className="text-[11px] text-slate-500">{ext.author}</span>
+                        {ext.author && <span className="text-[12px] text-slate-500">{ext.author}</span>}
                         {isDisabled ? (
-                          <span className="text-[11px] px-1.5 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded font-semibold">Disabled</span>
+                          <span className="text-[12px] px-1.5 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded font-semibold">Disabled</span>
                         ) : (
-                          <span className="text-[11px] px-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded font-semibold">Active</span>
+                          <span className="text-[12px] px-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded font-semibold">Active</span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-3 border-t border-slate-800/60 pt-2">
                         <button
                           onClick={() => handleRun(ext.id)}
                           disabled={runningIds.includes(ext.id)}
-                          className={`text-[11px] font-bold px-2.5 py-1 rounded transition shadow-sm ${
+                          className={`text-[12px] font-bold px-2.5 py-1 rounded transition shadow-sm ${
                             runningIds.includes(ext.id)
                               ? 'bg-violet-600/50 text-white/70 cursor-not-allowed'
                               : 'bg-violet-600 text-white hover:bg-violet-500'
@@ -166,7 +172,7 @@ export default function ExtensionsPanel() {
                         </button>
                         <button
                           onClick={() => toggleDisable(ext.id)}
-                          className={`text-[11px] font-bold px-2.5 py-1 rounded transition ${
+                          className={`text-[12px] font-bold px-2.5 py-1 rounded transition ${
                             isDisabled 
                               ? 'bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20' 
                               : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
@@ -176,7 +182,7 @@ export default function ExtensionsPanel() {
                         </button>
                         <button
                           onClick={() => uninstall(ext.id)}
-                          className="ml-auto text-[11px] font-bold text-rose-500 hover:text-rose-400 bg-rose-500/10 px-2.5 py-1 rounded transition"
+                          className="ml-auto text-[12px] font-bold text-rose-500 hover:text-rose-400 bg-rose-500/10 px-2.5 py-1 rounded transition"
                         >
                           Uninstall
                         </button>
@@ -187,7 +193,9 @@ export default function ExtensionsPanel() {
               )
             })}
             {installed.length === 0 && (
-              <p className="px-2 text-[11px] italic text-slate-600">No extensions active.</p>
+              <p className="px-2 text-[12px] italic text-slate-600">
+                {rootPath ? 'No extensions installed in this project.' : 'Open a project folder to install extensions.'}
+              </p>
             )}
           </div>
         </div>
@@ -196,7 +204,7 @@ export default function ExtensionsPanel() {
 
         {/* SECTION 2: MARKETPLACE / RECOMMENDED */}
         <div>
-          <p className="px-2 text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Marketplace</p>
+          <p className="px-2 text-[12px] font-bold text-slate-500 mb-1.5">Built-in extensions</p>
           <div className="space-y-1.5">
             {filteredMarketplace.filter(e => !installed.includes(e.id)).map(ext => {
               const isDownloading = downloadingIds.includes(ext.id)
@@ -208,11 +216,11 @@ export default function ExtensionsPanel() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <h3 className="text-xs font-bold text-slate-300 truncate group-hover:text-white transition-colors">{ext.name}</h3>
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{ext.desc}</p>
+                      <p className="text-[12px] text-slate-500 truncate mt-0.5">{ext.desc}</p>
                       <div className="flex items-center gap-2 mt-2">
-                        <span className="text-[11px] text-slate-500">{ext.author}</span>
+                        <span className="text-[12px] text-slate-500">{ext.author}</span>
                         {ext.popular && (
-                          <span className="flex items-center gap-0.5 text-[10px] font-semibold text-amber-500 bg-amber-500/10 px-1 rounded border border-amber-500/20">
+                          <span className="flex items-center gap-0.5 text-[11px] font-semibold text-amber-500 bg-amber-500/10 px-1 rounded border border-amber-500/20">
                             <svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" className="text-amber-500"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
                             Popular
                           </span>
@@ -220,7 +228,7 @@ export default function ExtensionsPanel() {
                         <button
                           onClick={() => handleInstall(ext.id)}
                           disabled={isDownloading}
-                          className={`ml-auto text-[11px] font-bold px-2.5 py-1 rounded transition flex items-center gap-1 ${
+                          className={`ml-auto text-[12px] font-bold px-2.5 py-1 rounded transition flex items-center gap-1 ${
                             isDownloading 
                               ? 'bg-slate-800 text-slate-400 cursor-not-allowed' 
                               : 'text-white bg-[#7C3AED] hover:bg-opacity-90 shadow-sm shadow-[#7C3AED]/20'

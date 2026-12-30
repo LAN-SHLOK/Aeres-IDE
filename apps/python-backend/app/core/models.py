@@ -85,6 +85,7 @@ class RagQueryRequest(BaseModel):
     root_path: Optional[str] = None
     history: list[dict] = []
     images: list[str] = []  # data: URLs or bare base64
+    answer_style: str = "organised"  # organised | short | detailed (Settings, AI, Answer style)
 
 
 class GenerateRequest(BaseModel):

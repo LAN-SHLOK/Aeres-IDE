@@ -11,6 +11,7 @@ import { useStore } from './store.js'
 import { requestCloseAll, requestCloseOthers, requestCloseTab, reportError, saveTab } from './utils/fileActions.js'
 import { detectLanguage } from './utils/langDetect.js'
 import { baseName, isDatabaseFile } from './utils/paths.js'
+import { setting } from './utils/settingsDefaults.js'
 import { openTerminal } from './utils/terminalActions.js'
 import { isTrusted, setTrust } from './utils/trust.js'
 import { checkForUpdates } from './utils/updates.js'
@@ -52,8 +53,17 @@ export async function saveActiveTab(options = {}) {
     // Languages without a formatter are saved as they are
     await currentEditor()?.getAction('editor.action.formatDocument')?.run().catch(() => {})
   }
-  const trim = installedExtensions.includes('prettier-formatter') && !disabledExtensions.includes('prettier-formatter')
-  if (!(await saveTab(activeTabId, { ...options, transform: trim ? trimTrailingSpaces : undefined }))) return
+  const trim = setting(editorSettings, 'trimTrailingWhitespace') ||
+    (installedExtensions.includes('prettier-formatter') && !disabledExtensions.includes('prettier-formatter'))
+  const finalNewline = setting(editorSettings, 'insertFinalNewline')
+  const transform = (trim || finalNewline)
+    ? (text) => {
+        let out = trim ? trimTrailingSpaces(text) : text
+        if (finalNewline && out && !out.endsWith('\n')) out += '\n'
+        return out
+      }
+    : undefined
+  if (!(await saveTab(activeTabId, { ...options, transform }))) return
   const path = store().tabs.find((t) => t.id === activeTabId)?.path
   if (!path) return
   if (isTrusted()) window.electron?.lsp?.checkDiagnostics?.(path)
@@ -146,6 +156,7 @@ export const COMMANDS = {
   saveSession: { label: 'Save Focus Session...', run: saveFocusSession },
   sessions: { label: 'Focus Sessions...', run: sidebar('sessions') },
   settings: { label: 'Settings', keys: 'Ctrl+,', run: settings() },
+  profile: { label: 'Profile and AI Usage', run: settings('profile') },
   colorTheme: { label: 'Color Theme', keys: 'Ctrl+K Ctrl+T', run: settings('themes', 'color') },
   fileIconTheme: { label: 'File Icon Theme', run: settings('themes', 'fileIcons') },
   productIconTheme: { label: 'Product Icon Theme', run: settings('themes', 'productIcons') },
@@ -180,6 +191,7 @@ export const COMMANDS = {
   palette: { label: 'Command Palette...', keys: 'Ctrl+Shift+P', hidden: true, run: () => store().setPaletteOpen(true) },
   fullScreen: { label: 'Toggle Full Screen', keys: 'F11', run: () => window.electron?.window?.toggleFullScreen() },
   zen: { label: 'Toggle Zen Mode', keys: 'Ctrl+K Z', run: () => store().toggleZenMode() },
+  present: { label: 'Present Mode (for projectors: paper theme, bigger text)', keys: 'Ctrl+K P', run: () => store().togglePresentMode() },
   typewriter: { label: 'Toggle Typewriter Mode', run: () => store().toggleTypewriterMode() },
   zoomIn: { label: 'Zoom In', keys: 'Ctrl+=', run: zoom(1) },
   zoomOut: { label: 'Zoom Out', keys: 'Ctrl+-', run: zoom(-1) },
@@ -227,6 +239,7 @@ export const COMMANDS = {
   // Terminal
   toggleTerminal: { label: 'Toggle Terminal', keys: 'Ctrl+`', run: toggleTerminal },
   newTerminal: { label: 'New Terminal', keys: 'Ctrl+Shift+`', run: () => openTerminal() },
+  newTerminalWith: { label: 'New Terminal of a Kind...', run: () => { bottomPanel('terminal'); setTimeout(() => send('aeres:terminal-profiles-menu'), 100) } },
   runSelection: { label: 'Run Selected Text in Terminal', run: runSelection },
 
   // Git

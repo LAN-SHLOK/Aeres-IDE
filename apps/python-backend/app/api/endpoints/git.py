@@ -253,35 +253,165 @@ async def git_init(body: GitPathRequest):
 # Files that should not be uploaded: secrets, and folders that tools create again
 _SECRET_FILE = re.compile(r"(^|/)(\.env(\.(?!example$|sample$|template$)[^/]*)?|[^/]*\.(pem|key|pfx|p12|keystore|jks)|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json|\.npmrc|\.pypirc)$", re.IGNORECASE)
 _BULKY_DIR = re.compile(r"(^|/)(node_modules|venv|\.venv|__pycache__|\.next|target|dist|build)/")
-_DEFAULT_IGNORES = [".env", ".env.*", "!.env.example", "*.pem", "*.key", "node_modules/", "venv/", ".venv/", "__pycache__/", ".next/", "dist/", "build/", ".aeres/"]
+
+# Always suggested: they protect passwords and keys
+_SECRET_RULES = [(".env", "Passwords and keys"), (".env.*", "Passwords and keys"),
+                 ("!.env.example", "Keeps the example file, which has no secrets"),
+                 ("*.pem", "Keys and certificates"), ("*.key", "Keys and certificates")]
+_OS_RULES = [(".DS_Store", "macOS folder data"), ("Thumbs.db", "Windows picture previews")]
 
 
-@router.get("/upload_check")
-async def git_upload_check(path: str = Query(...)):
-    """What "stage everything" would add that probably should stay private or local."""
-    output = await _run_git("ls-files --others --cached --exclude-standard -z", path)
-    files = [f for f in output.split("\0") if f]
-    return {
-        "total": len(files),
-        "secrets": [f for f in files if _SECRET_FILE.search(f)],
-        "bulky": sorted({m.group(0) for f in files if (m := _BULKY_DIR.search(f"/{f}"))}),
-    }
+def _norm_rule(rule: str) -> str:
+    """One way to write a rule, so "node_modules", "/node_modules/" and "**/node_modules" match."""
+    rule = rule.strip()
+    neg = rule.startswith("!")
+    if neg:
+        rule = rule[1:].strip()
+    while rule.startswith("**/"):
+        rule = rule[3:]
+    rule = rule.strip("/")
+    return ("!" if neg else "") + rule
 
 
-@router.post("/add_ignores")
-async def git_add_ignores(body: GitPathRequest):
-    """Add the usual private and generated files to .gitignore, keeping what is already there."""
-    top = (await _run_git("rev-parse --show-toplevel", body.path)).strip()
+def _existing_rules(text: str) -> set[str]:
+    return {_norm_rule(line) for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")}
+
+
+def _project_types(top: str) -> list[str]:
+    """What kind of project the top folder holds, from the files there."""
+    try:
+        names = set(os.listdir(top))
+    except OSError:
+        return []
+    lower = {n.lower() for n in names}
+    types = []
+    if "package.json" in lower:
+        types.append("node")
+    if lower & {"pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "pipfile"} or any(n.endswith(".py") for n in lower):
+        types.append("python")
+    if "cargo.toml" in lower:
+        types.append("rust")
+    if "pom.xml" in lower:
+        types.append("maven")
+    if lower & {"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}:
+        types.append("gradle")
+    if any(n.endswith((".csproj", ".sln", ".fsproj", ".vbproj")) for n in lower):
+        types.append("dotnet")
+    if "go.mod" in lower:
+        types.append("go")
+    return types
+
+
+def _uses_next(top: str) -> bool:
+    if any(n.startswith("next.config.") for n in os.listdir(top)):
+        return True
+    try:
+        with open(os.path.join(top, "package.json"), encoding="utf-8", errors="replace") as f:
+            return '"next"' in f.read()
+    except OSError:
+        return False
+
+
+def _has_aeres_extensions(top: str) -> bool:
+    """An extensions folder made by the Extensions panel: sub-folders with a manifest.json."""
+    folder = os.path.join(top, "extensions")
+    try:
+        return any(os.path.isfile(os.path.join(folder, n, "manifest.json")) for n in os.listdir(folder))
+    except OSError:
+        return False
+
+
+async def gitignore_suggestions(path: str) -> dict:
+    """Rules worth adding to .gitignore, each with a reason. Rules already there (written any way) are left out.
+    Folders that are already committed (dist/, build/, .vscode/...) are not suggested: the project keeps them on purpose."""
+    top = (await _run_git("rev-parse --show-toplevel", path)).strip()
+    tracked = [f for f in (await _run_git("ls-files -z", top)).split("\0") if f]
+    untracked = [f for f in (await _run_git("ls-files --others --exclude-standard -z", top)).split("\0") if f]
+
+    def is_tracked(folder: str) -> bool:
+        return any(f == folder or f.startswith(folder + "/") for f in tracked)
+
+    types = _project_types(top)
+    candidates: list[tuple[str, str, str]] = [(r, "secret", d) for r, d in _SECRET_RULES]
+    generated: list[tuple[str, str, bool]] = []  # rule, detail, only when not committed
+    if "node" in types:
+        generated += [("node_modules/", "Node.js packages, npm install brings them back", False),
+                      ("npm-debug.log*", "npm log files", False),
+                      ("dist/", "Build output", True), ("build/", "Build output", True)]
+        if _uses_next(top):
+            generated.append((".next/", "Next.js build output", False))
+    if "python" in types:
+        generated += [("venv/", "Python virtual environment", False), (".venv/", "Python virtual environment", False),
+                      ("__pycache__/", "Python compiled files", False), ("*.pyc", "Python compiled files", False),
+                      (".pytest_cache/", "pytest cache", False), ("*.egg-info/", "Python package build data", False),
+                      ("dist/", "Build output", True), ("build/", "Build output", True)]
+    if "rust" in types or "maven" in types:
+        generated.append(("target/", "Rust or Maven build output", False))
+    if "maven" in types or "gradle" in types:
+        generated.append(("*.class", "Java compiled files", False))
+    if "gradle" in types:
+        generated += [(".gradle/", "Gradle cache", False), ("build/", "Gradle build output", True)]
+    if "dotnet" in types:
+        generated += [("bin/", ".NET build output", False), ("obj/", ".NET build output", False)]
+    if "go" in types:
+        generated += [("*.exe", "Compiled programs", False), ("*.test", "Go test programs", False), ("*.out", "Go coverage files", False)]
+    # Generated folders that are really there and not committed, whatever the project type
+    for folder in sorted({m.group(2) for f in untracked if (m := _BULKY_DIR.search(f"/{f}"))}):
+        generated.append((folder + "/", "Folder made by a tool, it can be made again", False))
+    for rule, detail, only_untracked in generated:
+        if only_untracked and is_tracked(rule.strip("/")):
+            continue
+        candidates.append((rule, "generated", detail))
+    candidates += [(r, "OS", d) for r, d in _OS_RULES]
+    for folder, detail in ((".idea", "JetBrains editor settings"), (".vscode", "VS Code editor settings")):
+        if not is_tracked(folder):
+            candidates.append((folder + "/", "editor", detail))
+    candidates.append((".aeres/", "editor", "Aeres IDE data for this project"))
+    if _has_aeres_extensions(top) and not is_tracked("extensions"):
+        candidates.append(("extensions/", "editor", "Extensions installed from the Extensions panel"))
+
     file = os.path.join(top, ".gitignore")
     current = ""
     if os.path.exists(file):
         with open(file, encoding="utf-8", errors="replace") as f:
             current = f.read()
-    missing = [rule for rule in _DEFAULT_IGNORES if rule not in current.splitlines()]
+    have = _existing_rules(current)
+    rules, seen = [], set()
+    for rule, reason, detail in candidates:
+        key = _norm_rule(rule)
+        if key in have or key in seen:
+            continue
+        seen.add(key)
+        rules.append({"rule": rule, "reason": reason, "detail": detail})
+    return {"top": top, "file": file, "current": current, "types": types, "rules": rules}
+
+
+@router.get("/upload_check")
+async def git_upload_check(path: str = Query(...)):
+    """What "stage everything" would add that probably should stay private or local,
+    and the .gitignore rules worth adding."""
+    output = await _run_git("ls-files --others --cached --exclude-standard -z", path)
+    files = [f for f in output.split("\0") if f]
+    suggestion = await gitignore_suggestions(path)
+    return {
+        "total": len(files),
+        "secrets": [f for f in files if _SECRET_FILE.search(f)],
+        "bulky": sorted({m.group(0) for f in files if (m := _BULKY_DIR.search(f"/{f}"))}),
+        "types": suggestion["types"],
+        "suggestions": suggestion["rules"],
+    }
+
+
+@router.post("/add_ignores")
+async def git_add_ignores(body: GitPathRequest):
+    """Add the suggested rules to the end of .gitignore. Lines already there are never changed or removed."""
+    suggestion = await gitignore_suggestions(body.path)
+    missing = [r["rule"] for r in suggestion["rules"]]
+    current = suggestion["current"]
     if missing:
-        with open(file, "a", encoding="utf-8") as f:
+        with open(suggestion["file"], "a", encoding="utf-8") as f:
             f.write(("\n" if current and not current.endswith("\n") else "") + "\n".join(missing) + "\n")
-    return {"success": True}
+    return {"success": True, "added": missing}
 
 
 @router.post("/create_branch")
