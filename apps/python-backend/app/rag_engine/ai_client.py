@@ -75,6 +75,19 @@ def _wait_seconds(error: openai.APIStatusError) -> float:
     return 20
 
 
+_NO_CREDIT = ("insufficient_quota", "check your plan and billing", "credit balance is too low",
+              "insufficient balance", "requires more credits")
+
+
+def _out_of_credit(error: openai.APIStatusError) -> bool:
+    """The account has no money left. Waiting does not help, unlike a rate limit.
+
+    OpenAI sends this as a 429 like a rate limit, DeepSeek and OpenRouter as 402, Anthropic as 400.
+    """
+    text = f"{getattr(error, 'code', '') or ''} {error}".lower()
+    return error.status_code == 402 or any(sign in text for sign in _NO_CREDIT)
+
+
 def _duration(seconds: float) -> str:
     if seconds < 90:
         return f"{round(seconds)} seconds"
@@ -107,7 +120,13 @@ async def create_chat(request: dict, on_wait: Callable[[str], None] = None, max_
         answer = max(MIN_ANSWER, min(wanted, limit - prompt_tokens - 100)) if limit else wanted
         try:
             size = "max_completion_tokens" if "max_completion_tokens" in request else "max_tokens"
-            raw = await client.chat.completions.with_raw_response.create(**{**request, size: answer})
+            try:
+                raw = await client.chat.completions.with_raw_response.create(**{**request, size: answer})
+            except openai.APIStatusError as e:
+                if _out_of_credit(e):
+                    raise ProviderError(f"{provider.name} says your account has no credit left. Add credit or a "
+                                        "payment method on their website, or pick another provider in Settings > AI.") from e
+                raise
             reported = raw.headers.get("x-ratelimit-limit-tokens", "")
             if reported.isdigit():
                 _tokens_per_minute[name] = int(reported)

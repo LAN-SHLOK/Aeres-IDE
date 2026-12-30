@@ -215,19 +215,8 @@ export default function ArchVisualizer() {
 
   // Pre-populate AI Agent Prompt about a specific node
   const askAeresAboutNode = (node) => {
-    // Focus active sidebar tab to AI Chat
-    useStore.setState({ rightPanelOpen: true, activeRightTab: 'chat' })
-    
-    // We use a short timeout to ensure the RagChat component mounts
-    // and registers its event listeners before we fire the event.
-    setTimeout(() => {
-      // Dispatch custom event to auto populate chat input field
-      const ev = new CustomEvent('aeres:add-to-chat', { detail: { name: node.name } })
-      document.dispatchEvent(ev)
-      
-      const focusEv = new CustomEvent('aeres:focus-chat')
-      document.dispatchEvent(focusEv)
-    }, 150)
+    // Opens the chat; the request waits there until the chat is shown
+    useStore.getState().requestChat({ kind: 'add', text: node.name })
   }
 
   if (!rootPath) {

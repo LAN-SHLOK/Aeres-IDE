@@ -89,7 +89,7 @@ export default function ApiSandboxPanel() {
       console.error(err)
       const store = useStore.getState();
       store.appendOutputLog('error', `The AI could not write a body: ${err.message}`);
-      store.setActiveSidebarTab('output');
+      store.showOutputPanel();
     } finally {
       setLoading(false)
     }

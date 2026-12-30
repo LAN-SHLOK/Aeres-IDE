@@ -6,6 +6,7 @@ import { applyWrittenContent, reportError } from '../../utils/fileActions.js'
 import { samePath, sameText } from '../../utils/paths.js'
 import { useStore } from '../../store.js'
 import { uninstallPackage } from '../../utils/packages.js'
+import { DONE_STATUSES, finishedStatus } from '../../utils/batchModernize.js'
 
 export default function BatchModernizeView() {
   const batchState = useStore(s => s.batchModernizeState)
@@ -17,7 +18,7 @@ export default function BatchModernizeView() {
   const [activeFileIndex, setActiveFileIndex] = useState(0)
   
   const currentFile = batchState?.files[activeFileIndex]
-  const isAllDone = batchState?.files.every(f => f.status === 'accepted' || f.status === 'rejected' || f.status === 'error')
+  const isAllDone = batchState?.files.every(f => DONE_STATUSES.includes(f.status))
 
   // Background processing for the currently active file
   useEffect(() => {
@@ -48,7 +49,13 @@ export default function BatchModernizeView() {
             if (!chunk) return
             
             if (chunk.type === 'done' || chunk.type === 'no_deprecations') {
-              setBatchStatus(activeFileIndex, 'review')
+              const fixed = useStore.getState().batchModernizeState?.files[activeFileIndex]?.fixedCode
+              const status = chunk.type === 'no_deprecations' ? 'unchanged' : finishedStatus(originalContent, fixed)
+              setBatchStatus(activeFileIndex, status)
+              // Nothing to decide for this file: go on with the next one
+              if (status === 'unchanged' && activeFileIndex < useStore.getState().batchModernizeState.files.length - 1) {
+                setActiveFileIndex((i) => (i === activeFileIndex ? i + 1 : i))
+              }
               resolve()
             } else if (chunk.type === 'error') {
               setBatchStatus(activeFileIndex, 'error', { errorMsg: chunk.message || 'Error occurred' })
@@ -140,6 +147,7 @@ export default function BatchModernizeView() {
             const isAccepted = file.status === 'accepted'
             const isRejected = file.status === 'rejected'
             const isError = file.status === 'error'
+            const isUnchanged = file.status === 'unchanged'
 
             return (
               <button
@@ -156,6 +164,7 @@ export default function BatchModernizeView() {
                   {isAccepted && <CheckCircle2 size={12} className="text-green-500" />}
                   {isRejected && <XCircle size={12} className="text-red-500" />}
                   {isError && <AlertTriangle size={12} className="text-red-500" />}
+                  {isUnchanged && <CheckCircle2 size={12} className="text-slate-500" />}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className={`text-[12px] truncate font-mono ${isActive ? 'text-white' : 'text-slate-300'}`}>
@@ -214,11 +223,12 @@ export default function BatchModernizeView() {
            )}
            {currentFile && currentFile.status === 'accepted' && <span className="text-[12px] font-bold text-green-500 flex items-center gap-1"><CheckCircle2 size={12}/> ACCEPTED</span>}
            {currentFile && currentFile.status === 'rejected' && <span className="text-[12px] font-bold text-red-500 flex items-center gap-1"><XCircle size={12}/> REJECTED</span>}
+           {currentFile && currentFile.status === 'unchanged' && <span className="text-[12px] font-bold text-slate-400 flex items-center gap-1"><CheckCircle2 size={12}/> NO CHANGES NEEDED</span>}
         </div>
 
         {/* Diff Editor */}
         <div className="flex-1 min-h-0 relative">
-          {currentFile && (currentFile.status === 'modernizing' || currentFile.status === 'review' || currentFile.status === 'accepted' || currentFile.status === 'rejected') ? (
+          {currentFile && (currentFile.status === 'modernizing' || currentFile.status === 'review' || currentFile.status === 'accepted' || currentFile.status === 'rejected' || currentFile.status === 'unchanged') ? (
             <DiffEditor
               height="100%"
               original={currentFile.originalCode || ''}

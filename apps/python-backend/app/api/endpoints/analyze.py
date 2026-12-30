@@ -41,8 +41,10 @@ async def scan_health(req: HealthScanRequest):
 import re
 
 @router.get("/call_graph")
-async def get_call_graph(file_path: str, root_path: str):
-    """Extract all functions, outbound calls, and inbound calls."""
+def get_call_graph(file_path: str, root_path: str):
+    """Extract all functions, outbound calls, and inbound calls.
+    A plain def: FastAPI runs it in a worker thread, because reading the whole project used to
+    stop every other request until it finished (AI-33)."""
     if not os.path.exists(file_path):
         return {"functions": []}
     
@@ -99,7 +101,7 @@ async def get_call_graph(file_path: str, root_path: str):
         return {"functions": functions}
 
     # Fast scan skipping node_modules, .git, etc.
-    skip_dirs = {".git", "node_modules", "dist", "build", ".next", ".aeres"}
+    skip_dirs = {".git", "node_modules", "dist", "build", ".next", ".aeres", "venv", ".venv", "__pycache__", "target"}
     
     inbound_map = {n: [] for n in func_names}
     

@@ -78,7 +78,7 @@ export default function StatusBar() {
         <div className="flex items-center h-full gap-4">
           <button className="flex items-center gap-1 hover:opacity-80 transition-opacity text-black">
             <Save size={12} className="shrink-0" />
-            <span className="leading-none text-black font-black">{gitStatus.branch || 'main'}</span>
+            <span className="leading-none text-black font-black">{gitStatus.branch || 'No Git'}</span>
           </button>
 
           {gitTask && (
@@ -145,7 +145,7 @@ export default function StatusBar() {
       <div className="flex items-center h-full gap-4">
         <button className="flex items-center gap-1.5 hover:text-slate-300 transition-colors">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
-          <span className="leading-none">{gitStatus.branch || 'main'}</span>
+          <span className="leading-none">{gitStatus.branch || 'No Git'}</span>
         </button>
 
         {gitTask && (

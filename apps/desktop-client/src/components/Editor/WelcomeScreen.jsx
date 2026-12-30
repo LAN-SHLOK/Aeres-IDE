@@ -23,8 +23,8 @@ export default function WelcomeScreen() {
 
   if (isCutie) {
     return (
-      <div className="flex h-full flex-col items-center justify-center bg-aeres-bg px-6 text-aeres-text select-none">
-        <div className="flex flex-col items-center max-w-sm w-full">
+      <div className="flex h-full flex-col items-center overflow-y-auto bg-aeres-bg px-6 py-6 text-aeres-text select-none">
+        <div className="my-auto flex flex-col items-center max-w-sm w-full">
           
           {/* Retro Y2K Window Card */}
           <div className="w-full bg-[#fffdf9] border-3 border-black rounded-2xl shadow-[2px_2px_0px_#000] overflow-hidden text-black">
@@ -118,8 +118,8 @@ export default function WelcomeScreen() {
   }
 
   return (
-    <div className="flex h-full flex-col items-center justify-center bg-aeres-bg px-6 text-aeres-text select-none">
-      <div className="flex flex-col items-center max-w-lg w-full">
+    <div className="flex h-full flex-col items-center overflow-y-auto bg-aeres-bg px-6 py-6 text-aeres-text select-none">
+      <div className="my-auto flex flex-col items-center max-w-lg w-full">
         {/* Subtle logo or just text */}
         <div className="mb-12 opacity-10">
           <svg width="120" height="120" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>

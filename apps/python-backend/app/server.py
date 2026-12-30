@@ -26,7 +26,7 @@ from app.api.endpoints import (
     extensions,
 )
 from app.core.ai_provider import AiProviderMiddleware
-from app.core.access import ALLOWED_ORIGINS, PREVIEW_KEY, AccessMiddleware
+from app.core.access import ALLOWED_ORIGINS, PREVIEW_KEY, AccessMiddleware, install_log_redaction
 from app.scrapers.cron_scraper import start_cron_scraper
 
 VERSION = "0.1.2"
@@ -41,6 +41,7 @@ def create_app() -> FastAPI:
     
     @application.on_event("startup")
     async def startup_event():
+        install_log_redaction()  # uvicorn may have replaced its loggers' handlers since import
         start_cron_scraper()
         
     # Added first, so CORS (added after it) also covers its 403 answers

@@ -12,6 +12,16 @@ mod files;
 mod secrets;
 mod terminal;
 
+/// The backend's log lines can contain the session token (WebSocket addresses) or the preview key.
+/// They go to a file in the Temp folder, so the values are hidden first.
+fn redact_secrets(line: &str) -> String {
+    static SECRET: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    SECRET
+        .get_or_init(|| regex::Regex::new(r#"(?i)([?&](?:token|key)=)[^&\s"']+"#).unwrap())
+        .replace_all(line, "${1}***")
+        .into_owned()
+}
+
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
@@ -176,7 +186,9 @@ async fn check_diagnostics(file_path: String) -> Result<Value, String> {
             #[cfg(not(target_os = "windows"))]
             let npx_cmd = "npx";
 
+            // RUN-33: run ESLint from the project folder so it finds its config and plugins
             let output = background_command(npx_cmd)
+                .current_dir(eslint_dir(path))
                 .args(["--no-install", "eslint", "--format", "json", &file_path])
                 .output();
                 
@@ -214,11 +226,12 @@ async fn check_diagnostics(file_path: String) -> Result<Value, String> {
                 if let Ok(output) = background_command(node_cmd).args(["-c", &file_path]).output() {
                     if !output.status.success() {
                         let stderr = String::from_utf8_lossy(&output.stderr);
-                        if let Some(first_line) = stderr.lines().next() {
+                        // RUN-33: the real message and line, not just the file name
+                        if let Some((line, message)) = node_syntax_error(&stderr) {
                             diagnostics.push(Diagnostic {
                                 source: "node-syntax".to_string(),
-                                message: first_line.to_string(),
-                                line: 1,
+                                message,
+                                line,
                                 severity: "Error".to_string(),
                                 start_column: None, end_line: None, end_column: None,
                             });
@@ -357,29 +370,27 @@ except Exception:
             }
         },
         "go" => {
+            // RUN-32: "go build -e" is not a real flag. Build the package and throw the program away.
             let dir = path.parent().unwrap_or(Path::new("."));
+            #[cfg(target_os = "windows")]
+            let null_out = "NUL";
+            #[cfg(not(target_os = "windows"))]
+            let null_out = "/dev/null";
             if let Ok(output) = background_command("go")
                 .current_dir(dir)
-                .args(["build", "-e"])
+                .args(["build", "-o", null_out, "."])
                 .output() {
                 if !output.status.success() {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    if let Ok(re) = regex::Regex::new(r"^(.*?):(\d+):(\d+):\s*(.*)$") {
-                        for line in stderr.lines() {
-                            if let Some(caps) = re.captures(line) {
-                                let file_match = caps.get(1).map_or("", |m| m.as_str());
-                                if file_path.replace("\\", "/").ends_with(&file_match.replace("\\", "/")) {
-                                    diagnostics.push(Diagnostic {
-                                        source: "go".to_string(),
-                                        message: caps.get(4).map_or("Unknown", |m| m.as_str()).to_string(),
-                                        line: caps.get(2).and_then(|m| m.as_str().parse::<i32>().ok()).unwrap_or(1),
-                                        severity: "Error".to_string(),
-                                        start_column: caps.get(3).and_then(|m| m.as_str().parse::<i32>().ok()),
-                                        end_line: None, end_column: None,
-                                    });
-                                }
-                            }
-                        }
+                    for (line, column, message) in go_errors(&stderr, &file_path) {
+                        diagnostics.push(Diagnostic {
+                            source: "go".to_string(),
+                            message,
+                            line,
+                            severity: "Error".to_string(),
+                            start_column: Some(column),
+                            end_line: None, end_column: None,
+                        });
                     }
                 }
             }
@@ -412,6 +423,59 @@ except Exception:
     }
     
     Ok(serde_json::json!({ "diagnostics": diagnostics }))
+}
+
+/// RUN-33: the nearest folder above the file with a package.json or an ESLint config.
+fn eslint_dir(file: &Path) -> std::path::PathBuf {
+    const MARKERS: [&str; 10] = [
+        "package.json", "eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts",
+        ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml",
+    ];
+    let start = file.parent().unwrap_or(Path::new("."));
+    let mut current = start.to_path_buf();
+    loop {
+        if MARKERS.iter().any(|m| current.join(m).exists()) {
+            return current;
+        }
+        if !current.pop() {
+            return start.to_path_buf();
+        }
+    }
+}
+
+/// RUN-33: read "node -c" output. The first line is "<file>:<line>", the message is the "...Error: ..." line.
+fn node_syntax_error(stderr: &str) -> Option<(i32, String)> {
+    let line = stderr
+        .lines()
+        .next()
+        .and_then(|first| first.trim_end().rsplit(':').next())
+        .and_then(|n| n.trim().parse::<i32>().ok())
+        .unwrap_or(1);
+    let error_line = regex::Regex::new(r"^\s*[A-Za-z]*Error\b").ok()?;
+    let message = stderr
+        .lines()
+        .find(|l| error_line.is_match(l))
+        .or_else(|| stderr.lines().find(|l| !l.trim().is_empty()))?;
+    Some((line.max(1), message.trim().to_string()))
+}
+
+/// RUN-32: Go errors for this file. Go names files relative to the package ("./main.go" or ".\\main.go").
+fn go_errors(stderr: &str, file_path: &str) -> Vec<(i32, i32, String)> {
+    let Ok(re) = regex::Regex::new(r"^(.+?):(\d+):(\d+):\s*(.*)$") else { return Vec::new() };
+    let target = file_path.replace('\\', "/").to_lowercase();
+    let mut found = Vec::new();
+    for line in stderr.lines() {
+        let Some(caps) = re.captures(line.trim()) else { continue };
+        let name = caps[1].replace('\\', "/").to_lowercase();
+        let name = name.trim_start_matches("./");
+        if name.is_empty() || !(target == name || target.ends_with(&format!("/{name}"))) {
+            continue;
+        }
+        let line_no = caps[2].parse().unwrap_or(1);
+        let column = caps[3].parse().unwrap_or(1);
+        found.push((line_no, column, caps[4].to_string()));
+    }
+    found
 }
 
 struct BackendState {
@@ -619,13 +683,21 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_log::Builder::new().build())
+        // Release builds keep warnings only: the trace level logged every crate's details to disk
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(if cfg!(debug_assertions) { log::LevelFilter::Debug } else { log::LevelFilter::Warn })
+                .build(),
+        )
         .manage(BackendState {
             port: Mutex::new(None),
             process: Mutex::new(None),
         })
         .setup(|app| {
-            #[cfg(any(windows, target_os = "linux"))]
+            // The Windows installers register aeres:// themselves and remove it on uninstall. Registering it
+            // again here would leave it behind after an MSI uninstall, so only dev builds do it on Windows.
+            // Linux has no installer step for an AppImage.
+            #[cfg(any(all(windows, debug_assertions), target_os = "linux"))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 if let Err(e) = app.deep_link().register_all() {
@@ -732,7 +804,7 @@ pub fn run() {
                                         }
                                     }
                                     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_file_out) {
-                                        let _ = f.write_all(format!("sidecar output: {}\n", line).as_bytes());
+                                        let _ = f.write_all(format!("sidecar output: {}\n", redact_secrets(&line)).as_bytes());
                                     }
                                 }
                             });
@@ -744,7 +816,7 @@ pub fn run() {
                                 let reader = BufReader::new(err);
                                 for line in reader.lines().flatten() {
                                     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_file_err) {
-                                        let _ = f.write_all(format!("sidecar error: {}\n", line).as_bytes());
+                                        let _ = f.write_all(format!("sidecar error: {}\n", redact_secrets(&line)).as_bytes());
                                     }
                                 }
                             });
@@ -782,4 +854,46 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{eslint_dir, go_errors, node_syntax_error, redact_secrets};
+
+    #[test]
+    fn node_check_shows_the_real_message_and_line() {
+        let stderr = "C:\\proj\\app.js:3\n  let x = ;\n          ^\n\nSyntaxError: Unexpected token ';'\n    at wrapSafe (node:internal)\n";
+        assert_eq!(node_syntax_error(stderr), Some((3, "SyntaxError: Unexpected token ';'".to_string())));
+        assert_eq!(node_syntax_error(""), None);
+    }
+
+    #[test]
+    fn go_errors_match_relative_names() {
+        let stderr = "# example.com/app\n./main.go:5:2: undefined: foo\n.\\main.go:7:9: missing return\n./other.go:1:1: not this file\n";
+        let found = go_errors(stderr, r"C:\proj\app\main.go");
+        assert_eq!(found, vec![(5, 2, "undefined: foo".to_string()), (7, 9, "missing return".to_string())]);
+        // A file whose name only ends the same way is not a match
+        assert!(go_errors("./main.go:1:1: x\n", "/proj/notmain.go").is_empty());
+    }
+
+    #[test]
+    fn eslint_runs_from_the_project_folder() {
+        let root = std::env::temp_dir().join(format!("aeres-eslint-{}", std::process::id()));
+        let deep = root.join("src").join("ui");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(root.join("package.json"), "{}").unwrap();
+        let file = deep.join("a.js");
+        assert_eq!(eslint_dir(&file), root);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn secrets_are_hidden_in_log_lines() {
+        let line = r#"INFO: 127.0.0.1:5 - "WebSocket /api/lsp/ws?token=abc123&x=1" [accepted]"#;
+        let out = redact_secrets(line);
+        assert!(!out.contains("abc123"));
+        assert!(out.contains("?token=***&x=1"));
+        assert_eq!(redact_secrets("GET /proxy/3000/?KEY=zz"), "GET /proxy/3000/?KEY=***");
+        assert_eq!(redact_secrets("nothing secret"), "nothing secret");
+    }
 }

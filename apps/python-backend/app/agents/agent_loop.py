@@ -5,6 +5,7 @@ Implements a tool-use loop where the LLM decides which tools to call,
 executes them, and feeds results back until a final answer is produced.
 """
 
+import fnmatch
 import os
 import json
 import asyncio
@@ -380,6 +381,49 @@ def execute_read_file(args: dict, root_path: str, max_chars: int = 12000) -> str
     except Exception as e:
         return f"Error reading file: {e}"
 
+def known_tool_name(name: str) -> str:
+    """Our name for a tool. gpt-oss models often add a namespace they were trained with,
+    such as "repo_browser.list_directory" or "functions.read_file"."""
+    name = name or ""
+    if "." in name:
+        last = name.rsplit(".", 1)[1]
+        if any(t["function"]["name"] == last for t in AGENT_TOOLS):
+            return last
+    return name
+
+
+def _tool_call_for_history(tc) -> dict:
+    """A tool call as it goes back to the AI, with everything the model sent.
+
+    Gemini 3 adds extra_content.google.thought_signature and refuses the next request
+    when it is missing, so the call must not be rebuilt from its name and arguments only.
+    """
+    entry = tc.model_dump(exclude_none=True) if hasattr(tc, "model_dump") else {}
+    entry["id"] = tc.id
+    entry["type"] = "function"
+    entry["function"] = {**entry.get("function", {}), "name": tc.function.name, "arguments": tc.function.arguments}
+    return entry
+
+
+SEARCH_MAX_BYTES = 2_000_000
+_BINARY_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".pdf", ".zip", ".gz", ".tar",
+                ".7z", ".exe", ".dll", ".so", ".dylib", ".pyc", ".class", ".jar", ".woff", ".woff2", ".ttf",
+                ".otf", ".mp3", ".mp4", ".wav", ".mov", ".db", ".sqlite", ".bin"}
+
+
+def _searchable_text(path: str) -> bool:
+    """A text file that is not too large. Binary files contain NUL bytes near the start."""
+    if os.path.splitext(path)[1].lower() in _BINARY_EXTS:
+        return False
+    try:
+        if os.path.getsize(path) > SEARCH_MAX_BYTES:
+            return False
+        with open(path, "rb") as fh:
+            return b"\0" not in fh.read(8192)
+    except OSError:
+        return False
+
+
 def execute_search_code(args: dict, root_path: str) -> str:
     """Search the codebase for a pattern."""
     query = args.get("query", "")
@@ -387,22 +431,16 @@ def execute_search_code(args: dict, root_path: str) -> str:
     
     results = []
     skip = {".git", "node_modules", "venv", "__pycache__", ".next", "dist", "build", ".venv"}
-    valid_exts = {".js", ".jsx", ".ts", ".tsx", ".py", ".css", ".html", ".json", ".md",
-                  ".go", ".rs", ".c", ".cpp", ".java", ".rb", ".php", ".yml", ".yaml", ".toml",
-                  ".sh", ".sql", ".dart", ".kt", ".swift", ".cs", ".lua", ".r"}
-    
+
     for root, dirs, files in os.walk(root_path):
         dirs[:] = [d for d in dirs if d not in skip]
         for f in files:
-            ext = os.path.splitext(f)[1].lower()
-            if file_pattern:
-                import fnmatch
-                if not fnmatch.fnmatch(f, file_pattern):
-                    continue
-            elif ext not in valid_exts:
+            if file_pattern and not fnmatch.fnmatch(f, file_pattern):
                 continue
-            
             fp = os.path.join(root, f)
+            # Every text file is searched (.vue, .svelte, .scss, .h, .mjs, Dockerfile...), not a fixed list
+            if not _searchable_text(fp):
+                continue
             try:
                 with open(fp, "r", encoding="utf-8", errors="replace") as fh:
                     for i, line in enumerate(fh, 1):
@@ -728,21 +766,11 @@ async def _agent_steps(
             messages.append({
                 "role": "assistant",
                 "content": message.content or "",
-                "tool_calls": [
-                    {
-                        "id": tc.id,
-                        "type": "function",
-                        "function": {
-                            "name": tc.function.name,
-                            "arguments": tc.function.arguments,
-                        }
-                    }
-                    for tc in message.tool_calls
-                ]
+                "tool_calls": [_tool_call_for_history(tc) for tc in message.tool_calls],
             })
             
             for tc in message.tool_calls:
-                tool_name = tc.function.name
+                tool_name = known_tool_name(tc.function.name)
                 try:
                     tool_args = json.loads(tc.function.arguments)
                 except (json.JSONDecodeError, TypeError):

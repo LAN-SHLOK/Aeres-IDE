@@ -128,3 +128,79 @@ def test_login_with_special_characters_reaches_git_unchanged(repo):
         env={**os.environ, "AERES_GIT_USER": "me", "AERES_GIT_TOKEN": token, "GIT_TERMINAL_PROMPT": "0"},
     ).stdout
     assert f"password={token}" in out.splitlines() and not (repo / "hacked").exists()
+
+
+def bare(tmp_path, name):
+    path = tmp_path / f"{name}.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(path))
+    return path
+
+
+def test_a_refused_push_stays_refused_and_keeps_its_upstream(tmp_path):
+    """GIT-11: the branch follows upstream and is behind. Push must fail, not go to origin."""
+    up, origin = bare(tmp_path, "upstream"), bare(tmp_path, "origin")
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(up), str(other))
+    for root in (other,):
+        git(root, "config", "user.name", "Test")
+        git(root, "config", "user.email", "test@example.com")
+    (other / "a.txt").write_text("1")
+    git(other, "add", ".")
+    git(other, "commit", "-qm", "one")
+    git(other, "push", "-q", "origin", "HEAD:main")
+
+    repo = tmp_path / "repo"
+    git(tmp_path, "clone", "-q", "-o", "upstream", str(up), str(repo))
+    git(repo, "config", "user.name", "Test")
+    git(repo, "config", "user.email", "test@example.com")
+    git(repo, "remote", "add", "origin", str(origin))
+    (other / "a.txt").write_text("2")  # upstream moves on
+    git(other, "commit", "-qam", "two")
+    git(other, "push", "-q", "origin", "HEAD:main")
+    (repo / "b.txt").write_text("mine")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "mine")
+
+    r = client.post("/api/git/push", json={"path": str(repo)}).json()
+    assert r["success"] is False
+    assert git(repo, "rev-parse", "--abbrev-ref", "@{u}").strip() == "upstream/main"
+    assert git(origin, "branch", "--list").strip() == ""  # nothing went to origin
+
+
+def test_first_push_sets_the_upstream(tmp_path, repo):
+    origin = bare(tmp_path, "origin")
+    git(repo, "remote", "add", "origin", str(origin))
+    (repo / "a.txt").write_text("1")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "one")
+    post(repo, "push")
+    branch = git(repo, "branch", "--show-current").strip()
+    assert git(repo, "rev-parse", "--abbrev-ref", "@{u}").strip() == f"origin/{branch}"
+
+
+def test_first_push_uses_the_only_remote_when_there_is_no_origin(tmp_path, repo):
+    gh = bare(tmp_path, "gh")
+    git(repo, "remote", "add", "gh", str(gh))
+    (repo / "a.txt").write_text("1")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "one")
+    post(repo, "push")
+    assert git(repo, "rev-parse", "--abbrev-ref", "@{u}").strip().startswith("gh/")
+
+
+def test_push_without_a_remote_says_so(repo):
+    (repo / "a.txt").write_text("1")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "one")
+    r = client.post("/api/git/push", json={"path": str(repo)}).json()
+    assert r == {"success": False, "error": "NO_REMOTE"}
+
+
+def test_a_pipe_in_a_commit_message_stays_in_the_message(repo):
+    """GIT-15"""
+    (repo / "a.txt").write_text("1")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "fix: a | b | c")
+    log = client.get("/api/git/log", params={"path": str(repo)}).json()["log"]
+    assert log[0]["message"] == "fix: a | b | c"
+    assert log[0]["author"] == "Test"

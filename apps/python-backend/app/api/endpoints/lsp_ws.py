@@ -168,6 +168,24 @@ LANGUAGE_IDS = {".js": "javascript", ".jsx": "javascriptreact", ".ts": "typescri
                 ".go": "go", ".rs": "rust", ".c": "c"}
 
 
+def utf16_to_char_index(line: str, column: int) -> int:
+    """RUN-31: the editor counts columns in UTF-16 units from 1 (an emoji is 2). Jedi counts characters from 0."""
+    units = max(0, column - 1)
+    for index, char in enumerate(line):
+        units -= 2 if ord(char) > 0xFFFF else 1
+        if units < 0:
+            return index
+    return len(line)
+
+
+def log_failure(kind: str, error: Exception) -> None:
+    """Report a failed request. ascii() so a Windows console cannot fail on non-English text (RUN-31)."""
+    try:
+        print(f"[lsp] {kind} failed: {ascii(error)}")
+    except Exception:
+        pass
+
+
 def _python_answer(kind: str, msg: dict) -> dict:
     """Answer for a Python file. Jedi is slow, so call this in a thread."""
     path = msg.get("path", "")
@@ -175,8 +193,12 @@ def _python_answer(kind: str, msg: dict) -> dict:
     # Packages installed in the project's own virtual environment
     packages = [str(p) for v in (".venv", "venv") for p in [Path(root, v, "Lib", "site-packages")] if p.is_dir()]
     project = jedi.Project(root, added_sys_path=packages)
-    script = jedi.Script(code=msg.get("content", ""), path=path, project=project)
-    line, column = msg.get("line", 1), max(0, msg.get("column", 1) - 1)
+    code = msg.get("content", "")
+    script = jedi.Script(code=code, path=path, project=project)
+    line = msg.get("line", 1)
+    lines = code.splitlines() or [""]
+    text = lines[line - 1] if 0 < line <= len(lines) else ""
+    column = utf16_to_char_index(text, msg.get("column", 1))
     if kind == "completion":
         found = script.complete(line, column)[:200]
         return {"completions": [
@@ -211,6 +233,11 @@ async def _server_answer(kind: str, msg: dict) -> dict:
     if not client or not client.proc:
         return {}
     uri = Path(path).as_uri()
+    # RUN-36: only the file being asked about stays open. A file left open keeps the copy we sent,
+    # even after another program changes it; once closed, the server reads it from disk again.
+    for other in [u for u in client.versions if u != uri]:
+        del client.versions[other]
+        await client.send_notification("textDocument/didClose", {"textDocument": {"uri": other}})
     version = client.versions[uri] = client.versions.get(uri, 0) + 1
     if version == 1:
         extension = os.path.splitext(path)[1].lower()
@@ -260,7 +287,7 @@ async def lsp_websocket_endpoint(websocket: WebSocket):
                     else:
                         answer = await _server_answer(kind, msg)
                 except Exception as e:
-                    print(f"[lsp] {kind} failed: {e!r}")
+                    log_failure(kind, e)
             await websocket.send_text(json.dumps({**answer, "type": f"{kind}_result", "id": msg.get("id")}))
     except WebSocketDisconnect:
         pass

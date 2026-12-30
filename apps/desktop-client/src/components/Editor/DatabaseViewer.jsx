@@ -294,7 +294,7 @@ export default function DatabaseViewer() {
               type="text"
               value={customQuery}
               onChange={e => setCustomQuery(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') handleRunQuery() }}
+              onKeyDown={e => { if (e.key === 'Enter' && !tableLoading) handleRunQuery() }}
               placeholder="SELECT * FROM users WHERE id > 10 LIMIT 50"
               className="flex-1 rounded-lg border border-[var(--aeres-border)]/20 bg-black/30 px-3 py-1.5 text-[12px] font-mono text-[var(--aeres-text)] placeholder-[var(--aeres-muted)]/30 outline-none focus:border-[var(--aeres-violet)]/50 transition-colors"
             />

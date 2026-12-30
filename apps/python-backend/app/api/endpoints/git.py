@@ -8,11 +8,19 @@ import re
 import shlex
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
 
+from app.core.safe_git import folder_trusted, run_git_sync
 
-router = APIRouter()
+
+async def _trust_dependency(x_aeres_trusted: str | None = Header(None)):
+    """The app says whether the user trusts the folder. Without trust, the project's git programs stay off.
+    async: a plain def would run in a worker thread, and the value would not reach the endpoint."""
+    folder_trusted.set(x_aeres_trusted == "1")
+
+
+router = APIRouter(dependencies=[Depends(_trust_dependency)])
 
 
 class GitError(RuntimeError):
@@ -21,58 +29,10 @@ class GitError(RuntimeError):
 
 async def _run_git(args: str | list[str], cwd: str, extra_env: dict | None = None) -> str:
     """Run a git command and return stdout. Pass a list when an argument comes from the user."""
-    import subprocess
-    import shlex
-    import shutil
-    import asyncio
-    import os
-    import sys
-
     parsed_args = shlex.split(args, posix=True) if isinstance(args, str) else args
+    trusted = folder_trusted.get()  # read here: the worker thread does not see this request's context
+    proc = await asyncio.to_thread(run_git_sync, parsed_args, cwd, extra_env, trusted)
 
-    # Locate git executable — handles Windows PATH issues
-    git_exe = shutil.which("git")
-    if not git_exe:
-        # Common Windows install paths
-        for candidate in [
-            r"C:\Program Files\Git\cmd\git.exe",
-            r"C:\Program Files (x86)\Git\cmd\git.exe",
-            os.path.expanduser(r"~\AppData\Local\Programs\Git\cmd\git.exe"),
-        ]:
-            if os.path.isfile(candidate):
-                git_exe = candidate
-                break
-    if not git_exe:
-        git_exe = "git"  # Last resort — let the OS try
-
-    # fsmonitor: a downloaded project could name a program there, and "git status" would start it
-    cmd = [git_exe, "-c", "core.fsmonitor=false"] + parsed_args
-
-    def sync_run():
-        env = os.environ.copy()
-        env["GIT_TERMINAL_PROMPT"] = "0"
-        env.update(extra_env or {})
-        
-        # Ensure common git paths are in PATH for credential helpers
-        extra_paths = []
-        if sys.platform == "win32":
-            pf = os.environ.get("ProgramFiles", r"C:\Program Files")
-            extra_paths.append(os.path.join(pf, "Git", "cmd"))
-            extra_paths.append(os.path.join(pf, "Git", "bin"))
-        if extra_paths:
-            env["PATH"] = os.pathsep.join(extra_paths) + os.pathsep + env.get("PATH", "")
-
-        return subprocess.run(
-            cmd,
-            cwd=cwd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-        )
-
-    loop = asyncio.get_event_loop()
-    proc = await loop.run_in_executor(None, sync_run)
-    
     out_str = proc.stdout.decode("utf-8", errors="replace")
     err_str = proc.stderr.decode("utf-8", errors="replace")
     
@@ -208,12 +168,13 @@ async def git_branches(path: str = Query(...)):
 
 @router.get("/log")
 async def git_log(path: str = Query(...), n: int = Query(30)):
-    output = await _run_git(f'log -n {n} --pretty=format:"%h|%s|%an|%ar"', path)
+    # Unit separator between fields and the subject last: a "|" in a message used to split it (GIT-15)
+    output = await _run_git(["log", "-n", str(n), "--pretty=format:%h%x1f%an%x1f%ar%x1f%s"], path)
     logs = []
     for line in output.splitlines():
-        parts = line.split("|", 3)
+        parts = line.split("\x1f", 3)
         if len(parts) == 4:
-            logs.append({"hash": parts[0], "message": parts[1], "author": parts[2], "date": parts[3]})
+            logs.append({"hash": parts[0], "author": parts[1], "date": parts[2], "message": parts[3]})
     return {"log": logs}
 
 
@@ -397,16 +358,37 @@ async def git_push(body: GitPushRequest):
     try:
         try:
             output = await _run_remote(["push", *force], body)
-        except GitError as e:
-            if not re.search("No configured push destination|has no upstream branch|current branch", str(e)):
+        except GitError:
+            # Only a branch that follows nothing yet is pushed again with -u. A refused push of a
+            # branch that follows a remote (for example one that is behind) must stay refused:
+            # the old check also matched Git's hint "...your current branch is behind" and sent
+            # the branch to origin instead (GIT-11).
+            remote = None if await _has_upstream(body.path) else await _default_remote(body.path)
+            if not remote:
                 raise
-            output = await _run_remote(["push", "-u", "origin", "HEAD", *force], body)
+            output = await _run_remote(["push", "-u", remote, "HEAD", *force], body)
         return {"success": True, "output": output}
     except Exception as e:
         error = str(e) or repr(e)
         if re.search("No configured push destination|does not appear to be a git repository", error):
             error = "NO_REMOTE"
         return {"success": False, "error": error}
+
+async def _has_upstream(path: str) -> bool:
+    try:
+        await _run_git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], path)
+        return True
+    except GitError:
+        return False
+
+
+async def _default_remote(path: str) -> str | None:
+    """origin, or the only remote there is. None when there is none, or several without origin."""
+    remotes = (await _run_git(["remote"], path)).split()
+    if "origin" in remotes:
+        return "origin"
+    return remotes[0] if len(remotes) == 1 else None
+
 
 @router.post("/add_remote")
 async def git_add_remote(body: GitRemoteRequest):

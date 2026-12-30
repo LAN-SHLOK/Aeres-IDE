@@ -1,7 +1,12 @@
 import asyncio
+import hashlib
+import io
 import os
 import re
 import shutil
+import uuid
+import zipfile
+from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 from typing import List, Dict
@@ -18,15 +23,149 @@ router = APIRouter()
 class IngestRepoRequest(BaseModel):
     github_url: str
 
+GENERIC_EXTS = (
+    # Web & Config
+    '.css', '.html', '.json', '.md', '.yml', '.yaml', '.toml', '.xml', '.graphql', '.gql', '.vue', '.svelte',
+    # Backend & Systems
+    '.go', '.rs', '.java', '.c', '.h', '.cpp', '.hpp', '.cs', '.rb', '.php', '.sql', '.sh', '.bash',
+    # Mobile & Other
+    '.swift', '.kt', '.dart', '.lua', '.r', '.m', '.scala', '.groovy',
+)
+
+
+def parse_github_url(url: str) -> tuple[str, str] | None:
+    """(owner, repository) of a github.com link, also with #readme, ?tab=..., .git or /tree/main (AI-40)."""
+    url = url.strip()
+    parts = urlsplit(url if "://" in url else f"https://{url}")
+    if parts.hostname not in ("github.com", "www.github.com"):
+        return None
+    path = [p for p in parts.path.split("/") if p]
+    if len(path) < 2:
+        return None
+    owner, repo = path[0], path[1].removesuffix(".git")
+    if not (re.fullmatch(r"[\w.-]+", owner) and re.fullmatch(r"[\w.-]+", repo)):
+        return None
+    return owner, repo
+
+
+def catalyst_name(owner: str, repo: str) -> str:
+    """Folder and index name. With the owner: a/utils and b/utils used to replace each other (DATA-21)."""
+    name = f"{owner}__{repo}"
+    if is_safe_name(name):
+        return name
+    digest = hashlib.sha1(f"{owner}/{repo}".lower().encode()).hexdigest()[:10]
+    return f"{repo[:100].strip('.')}__{digest}"
+
+
+def _extract(zip_bytes: bytes, base_dir: str, repo_path: str) -> None:
+    """Unpack next to the old copy, then swap. A broken download keeps the copy that worked (DATA-21)."""
+    new_path = os.path.join(base_dir, f".new-{uuid.uuid4().hex}")
+    old_path = os.path.join(base_dir, f".old-{uuid.uuid4().hex}")
+    os.makedirs(new_path)
+    try:
+        root = os.path.realpath(new_path)
+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
+            for info in z.infolist():
+                if info.filename.endswith('/'):
+                    continue
+                # Strip the first directory (e.g. owner-repo-1234abc/) from filename
+                parts = info.filename.split('/', 1)
+                if len(parts) != 2:
+                    continue
+                dest = os.path.realpath(os.path.join(root, parts[1]))
+                if not dest.startswith(root + os.sep):
+                    continue
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with z.open(info) as source, open(dest, "wb") as target:
+                    shutil.copyfileobj(source, target)
+        if os.path.exists(repo_path):
+            os.rename(repo_path, old_path)
+        os.rename(new_path, repo_path)
+    except BaseException:
+        shutil.rmtree(new_path, ignore_errors=True)
+        if os.path.exists(old_path) and not os.path.exists(repo_path):
+            os.rename(old_path, repo_path)
+        raise
+    shutil.rmtree(old_path, ignore_errors=True)
+
+
+def _parse_folder(repo_path: str, repo_name: str) -> tuple[list, str]:
+    all_nodes = []
+    tree_lines = [f"[{repo_name}]"]
+    for root, dirs, files in os.walk(repo_path):
+        # Ignore hidden dirs and massive node_modules
+        dirs[:] = [d for d in dirs if not d.startswith('.') and d != "node_modules" and d != "venv"]
+        rel_root = os.path.relpath(root, repo_path)
+        if rel_root != ".":
+            tree_lines.append("  " * rel_root.count(os.sep) + f"/{os.path.basename(root)}")
+        for f in files:
+            depth = rel_root.count(os.sep) + (0 if rel_root == "." else 1)
+            tree_lines.append("  " * depth + f"- {f}")
+            file_path = os.path.join(root, f)
+            rel_path = os.path.relpath(file_path, repo_path)
+            parser = (parse_python_file if f.endswith('.py') else
+                      parse_js_file if f.endswith(('.js', '.jsx', '.ts', '.tsx')) else
+                      parse_generic_file if f.endswith(GENERIC_EXTS) else None)
+            if not parser:
+                continue
+            try:
+                with open(file_path, "r", encoding="utf-8") as file:
+                    all_nodes.extend(parser(file.read(), rel_path))
+            except Exception as e:
+                print(f"[Catalyst] Error parsing {file_path}: {e}")
+    return all_nodes, "\n".join(tree_lines)
+
+
+def _install_repo(zip_bytes: bytes, base_dir: str, repo_name: str) -> int:
+    """Everything slow after the download. Runs in a worker thread: unzipping, parsing and the
+    embeddings used to block the whole backend for the length of the import (AI-33)."""
+    repo_path = os.path.join(base_dir, repo_name)
+    _extract(zip_bytes, base_dir, repo_path)
+    nodes, tree = _parse_folder(repo_path, repo_name)
+    with open(os.path.join(base_dir, f"{repo_name}_tree.txt"), "w", encoding="utf-8") as f:
+        f.write(tree)
+    store_catalyst_nodes(nodes, repo_name)
+    return len(nodes)
+
+
+def _store_website(url: str, page: str, base_dir: str, repo_name: str) -> int:
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(page, 'html.parser')
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    chunks = chunk_for_vectorization(soup.get_text(separator="\n", strip=True))
+    if not chunks:
+        raise ValueError("The page has no text. It may need JavaScript, which is not run here.")
+    repo_path = os.path.join(base_dir, repo_name)
+    os.makedirs(repo_path, exist_ok=True)
+    with open(os.path.join(repo_path, "index.html"), "w", encoding="utf-8") as f:
+        f.write(page)
+    with open(os.path.join(base_dir, f"{repo_name}_tree.txt"), "w", encoding="utf-8") as f:
+        f.write(f"[{repo_name}]\n|-- index.html (Website Content)")
+    nodes = [{"name": url, "type": "website", "file_path": "index.html", "docstring": chunk, "code": chunk}
+             for chunk in chunks]
+    store_catalyst_nodes(nodes, repo_name)
+    return len(nodes)
+
+
+async def _download_zip(owner: str, repo: str) -> bytes:
+    """HTTP zip download, so git does not need to be installed."""
+    import httpx
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        resp = await client.get(f"https://api.github.com/repos/{owner}/{repo}/zipball", timeout=30)
+        resp.raise_for_status()
+        return resp.content
+
+
 @router.post("/ingest-repo")
 async def ingest_repository(req: IngestRepoRequest):
     """
-    Clones a GitHub repository, parses ASTs and generic files, and stores structural nodes.
+    Downloads a GitHub repository, parses ASTs and generic files, and stores structural nodes.
     Also saves a map of the complete folder structure.
     """
-    github = re.fullmatch(r"(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/.*)?", req.github_url.strip())
+    github = parse_github_url(req.github_url)
     if github:
-        repo_name = github.group(2)
+        repo_name = catalyst_name(*github)
     else:
         repo_name = re.sub(r"[^\w-]+", "_", re.sub(r"^https?://", "", req.github_url.strip()), flags=re.ASCII).strip("_")[:100]
     # The name becomes a folder that is deleted and written again, so it must be a plain name
@@ -35,135 +174,38 @@ async def ingest_repository(req: IngestRepoRequest):
 
     base_dir = os.path.join(user_data_dir, "catalyst_repos")
     os.makedirs(base_dir, exist_ok=True)
-    repo_path = os.path.join(base_dir, repo_name)
-    
-    if not github:
-        from bs4 import BeautifulSoup
-        try:
-            url = req.github_url.strip()
-            page = await asyncio.to_thread(fetch_public_url, url if "://" in url else f"https://{url}")
-            soup = BeautifulSoup(page, 'html.parser')
-            for tag in soup(["script", "style", "noscript"]):
-                tag.decompose()
-            chunks = chunk_for_vectorization(soup.get_text(separator="\n", strip=True))
-            if not chunks:
-                raise ValueError("The page has no text. It may need JavaScript, which is not run here.")
 
-            os.makedirs(repo_path, exist_ok=True)
-            with open(os.path.join(repo_path, "index.html"), "w", encoding="utf-8") as f:
-                f.write(page)
-            
-            with open(os.path.join(base_dir, f"{repo_name}_tree.txt"), "w", encoding="utf-8") as f:
-                f.write(f"[{repo_name}]\n|-- index.html (Website Content)")
-                
-            all_nodes = [
-                {"name": url, "type": "website", "file_path": "index.html", "docstring": chunk, "code": chunk}
-                for chunk in chunks
-            ]
-            store_catalyst_nodes(all_nodes, repo_name)
-            return {
-                "status": "success",
-                "message": f"Successfully scraped website {req.github_url}.",
-                "repo_name": repo_name,
-                "nodes_extracted": len(all_nodes)
-            }
+    if not github:
+        url = req.github_url.strip()
+        try:
+            page = await asyncio.to_thread(fetch_public_url, url if "://" in url else f"https://{url}")
+            count = await asyncio.to_thread(_store_website, url, page, base_dir, repo_name)
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Failed to scrape website: {str(e)}")
+        return {
+            "status": "success",
+            "message": f"Successfully scraped website {req.github_url}.",
+            "repo_name": repo_name,
+            "nodes_extracted": count,
+        }
 
-    # Fallback to HTTP Zip Download for actual repos to avoid requiring git installed
-    import httpx
-    import zipfile
-    import io
-    
-    if github:
-        zip_url = f"https://api.github.com/repos/{github.group(1)}/{repo_name}/zipball"
-        try:
-            async with httpx.AsyncClient(follow_redirects=True) as client:
-                resp = await client.get(zip_url, timeout=30)
-                resp.raise_for_status()
+    owner, repo = github
+    try:
+        zip_bytes = await _download_zip(owner, repo)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to download repository. Ensure it is public: {str(e)}")
+    try:
+        count = await asyncio.to_thread(_install_repo, zip_bytes, base_dir, repo_name)
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=500, detail="GitHub sent a broken download. The previous import was kept.")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Import failed: {e}. The previous import was kept.")
 
-                # Replace the old copy only after the download worked
-                if os.path.exists(repo_path):
-                    shutil.rmtree(repo_path)
-                os.makedirs(repo_path, exist_ok=True)
-                repo_root = os.path.realpath(repo_path)
-
-                with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
-                    for file_info in z.infolist():
-                        if not file_info.filename.endswith('/'):
-                            # Strip the first directory (e.g. owner-repo-1234abc/) from filename
-                            filename_parts = file_info.filename.split('/', 1)
-                            if len(filename_parts) == 2:
-                                dest_path = os.path.realpath(os.path.join(repo_root, filename_parts[1]))
-                                if not dest_path.startswith(repo_root + os.sep):
-                                    continue
-                                os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-                                with z.open(file_info) as source, open(dest_path, "wb") as target:
-                                    shutil.copyfileobj(source, target)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to download repository. Ensure it is public: {str(e)}")
-
-    # 2. Walk and Parse ASTs
-    all_nodes = []
-    tree_lines = [f"[{repo_name}]"]
-    valid_generic_exts = {
-        # Web & Config
-        '.css', '.html', '.json', '.md', '.yml', '.yaml', '.toml', '.xml', '.graphql', '.gql', '.vue', '.svelte',
-        # Backend & Systems
-        '.go', '.rs', '.java', '.c', '.h', '.cpp', '.hpp', '.cs', '.rb', '.php', '.sql', '.sh', '.bash',
-        # Mobile & Other
-        '.swift', '.kt', '.dart', '.lua', '.r', '.m', '.scala', '.groovy'
-    }
-    
-    for root, dirs, files in os.walk(repo_path):
-        # Ignore hidden dirs and massive node_modules
-        dirs[:] = [d for d in dirs if not d.startswith('.') and d != "node_modules" and d != "venv"]
-        
-        rel_root = os.path.relpath(root, repo_path)
-        if rel_root != ".":
-            depth = rel_root.count(os.sep)
-            tree_lines.append("  " * depth + f"/{os.path.basename(root)}")
-            
-        for f in files:
-            depth = rel_root.count(os.sep) + (0 if rel_root == "." else 1)
-            tree_lines.append("  " * depth + f"- {f}")
-            
-            file_path = os.path.join(root, f)
-            rel_path = os.path.relpath(file_path, repo_path)
-            try:
-                if f.endswith('.py'):
-                    with open(file_path, "r", encoding="utf-8") as file:
-                        source = file.read()
-                    nodes = parse_python_file(source, rel_path)
-                    all_nodes.extend(nodes)
-                elif f.endswith(('.js', '.jsx', '.ts', '.tsx')):
-                    with open(file_path, "r", encoding="utf-8") as file:
-                        source = file.read()
-                    nodes = parse_js_file(source, rel_path)
-                    all_nodes.extend(nodes)
-                elif f.endswith(tuple(valid_generic_exts)):
-                    with open(file_path, "r", encoding="utf-8") as file:
-                        source = file.read()
-                    nodes = parse_generic_file(source, rel_path)
-                    all_nodes.extend(nodes)
-            except Exception as e:
-                print(f"[Catalyst] Error parsing {file_path}: {e}")
-
-    # Save the tree structure to a file
-    tree_text = "\n".join(tree_lines)
-    tree_file_path = os.path.join(base_dir, f"{repo_name}_tree.txt")
-    with open(tree_file_path, "w", encoding="utf-8") as f:
-        f.write(tree_text)
-
-    # 3. Store in Vector DB
-    if all_nodes:
-        store_catalyst_nodes(all_nodes, repo_name)
-    
     return {
         "status": "success",
-        "message": f"Successfully ingested {repo_name}.",
+        "message": f"Successfully ingested {owner}/{repo}. Ask about it with: /catalyst {repo_name} <your question>",
         "repo_name": repo_name,
-        "nodes_extracted": len(all_nodes)
+        "nodes_extracted": count,
     }
 
 class QueryIssueRequest(BaseModel):
@@ -176,6 +218,29 @@ class QueryIssueRequest(BaseModel):
         if not is_safe_name(value):
             raise ValueError("Invalid repository name")
         return value
+
+
+CATALYST_SYSTEM_PROMPT = (
+    "You are the Open-Source Codebase Catalyst, a guide to an imported repository.\n"
+    "First decide what the developer wants:\n"
+    "- A question or a request to explain, explore or summarise: answer it from the code "
+    "you were given. Do not propose changes and do not write patches.\n"
+    "- A described bug, error or feature: name the files to change, explain why, and give "
+    "the code for the change.\n"
+    "Rules for both:\n"
+    "- Use only the folder structure and code snippets you were given. Never invent bugs, "
+    "failing tests, error messages, file contents or class relationships.\n"
+    "- If the snippets are not enough to be sure, say what is missing and which files to "
+    "look at, instead of guessing.\n"
+    "- Be precise with file paths and function names."
+)
+
+
+def catalyst_user_prompt(repo_name: str, tree_context: str, context_str: str, request: str) -> str:
+    return (
+        f"REPO: {repo_name}\n\n[FOLDER STRUCTURE]:\n{tree_context}\n\n"
+        f"[CODE SNIPPETS]:\n{context_str}\n\n[DEVELOPER REQUEST]:\n{request}"
+    )
 
 
 def _truncate_context(tree_context: str, rag_results: list, max_tree_chars: int = 1500, max_snippets: int = 5, max_snippet_chars: int = 400):
@@ -217,23 +282,14 @@ async def query_issue(req: QueryIssueRequest):
             tree_context = f.read()
 
     # Semantic search over AST nodes
-    rag_results = query_catalyst_nodes(req.issue_text, req.repo_name, n_results=5)
+    rag_results = await asyncio.to_thread(query_catalyst_nodes, req.issue_text, req.repo_name, 5)
     
     tree_context, context_str = _truncate_context(tree_context, rag_results)
     
-    system_prompt = (
-        "You are the Open-Source Codebase Catalyst, an expert developer and architectural guide. "
-        "Help the developer implement a fix for the provided Issue.\n"
-        "1. Identify the core files that need modification.\n"
-        "2. Explain why those files are relevant.\n"
-        "3. Provide correct code for the necessary changes.\n"
-        "4. Be precise with file paths and function names."
-    )
-    
-    user_prompt = f"REPO: {req.repo_name}\n\n[FOLDER STRUCTURE]:\n{tree_context}\n\n[AST CONTEXT]:\n{context_str}\n\n[ISSUE]:\n{req.issue_text}"
-    
+    user_prompt = catalyst_user_prompt(req.repo_name, tree_context, context_str, req.issue_text)
+
     try:
-        answer = await ai_complete(system_prompt, user_prompt, max_tokens=4096, temperature=0.2)
+        answer = await ai_complete(CATALYST_SYSTEM_PROMPT, user_prompt, max_tokens=4096, temperature=0.2)
         return {"answer": answer, "nodes_referenced": len(rag_results)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -254,24 +310,15 @@ async def query_issue_stream(req: QueryIssueRequest):
             with open(tree_file_path, "r", encoding="utf-8") as f:
                 tree_context = f.read()
 
-        rag_results = query_catalyst_nodes(req.issue_text, req.repo_name, n_results=5)
+        rag_results = await asyncio.to_thread(query_catalyst_nodes, req.issue_text, req.repo_name, 5)
         
         tree_context, context_str = _truncate_context(tree_context, rag_results)
         
-        system_prompt = (
-            "You are the Open-Source Codebase Catalyst, an expert developer and architectural guide. "
-            "Help the developer implement a fix for the provided Issue.\n"
-            "1. Identify the core files that need modification.\n"
-            "2. Explain why those files are relevant.\n"
-            "3. Provide correct code for the necessary changes.\n"
-            "4. Be precise with file paths and function names."
-        )
-        
-        user_prompt = f"REPO: {req.repo_name}\n\n[FOLDER STRUCTURE]:\n{tree_context}\n\n[AST CONTEXT]:\n{context_str}\n\n[ISSUE]:\n{req.issue_text}"
-        
+        user_prompt = catalyst_user_prompt(req.repo_name, tree_context, context_str, req.issue_text)
+
         async def event_generator():
             try:
-                async for chunk in stream_chat(system_prompt, user_prompt, max_tokens=4096):
+                async for chunk in stream_chat(CATALYST_SYSTEM_PROMPT, user_prompt, max_tokens=4096):
                     yield chunk
             except Exception as e:
                 logging.error(f"[Catalyst Stream] AI stream error: {e}")
@@ -290,7 +337,7 @@ async def diagram_blueprint(req: QueryIssueRequest):
     
     repo_name = req.repo_name
     
-    rag_results = vector_db.query_catalyst_nodes(req.issue_text, repo_name, n_results=10)
+    rag_results = await asyncio.to_thread(vector_db.query_catalyst_nodes, req.issue_text, repo_name, 10)
     
     context_chunks = []
     if rag_results:
@@ -319,6 +366,7 @@ BEHAVIOR & CORRELATION ENGINE
 1. Locate Core Files: Trace the repository structure provided in the context to find where the action happens. 
 2. Trace the Path: Follow the import/export statements, API hooks, or function references across the fetched files to establish a logical connection path that addresses the user's description.
 3. Draft the Blueprint: Organize the files and modules into a clean, sequential flow of data or execution.
+4. Never Invent: Draw only files, modules and relationships you can see in the inputs. Label an arrow "inherits" only when a class definition shows that base class, and "imports" or "uses" only when the code shows it. Leave out anything you cannot confirm rather than guessing.
 
 OUTPUT REQUIREMENTS
 Generate a clean, structured Mermaid flowchart (flowchart TD). Wrap it in a markdown ```mermaid block.

@@ -1,12 +1,14 @@
+import { toMarkers } from './utils/diagnostics.js'
 import { useCallback, useEffect, useState, lazy, Suspense } from 'react'
 import AuthModal from './AuthModal.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
-import { useStore } from './store.js'
+import { useStore, FULL_WIDTH_VIEWS, EDITOR_COVERING_VIEWS } from './store.js'
 import { detectLanguage } from './utils/langDetect.js'
 import { invoke } from '@tauri-apps/api/core'
 import { openFolderAndResetTerminals } from './utils/workspaceActions.js'
 import { handleGlobalKeys } from './keybindings.js'
-import { confirmUnsaved } from './utils/fileActions.js'
+import { confirmUnsaved, reloadChangedTabs } from './utils/fileActions.js'
+import { startProjectWatcher } from './utils/projectWatcher.js'
 import { runCommand } from './commands.js'
 import KeybindingModal from './components/Overlays/KeybindingModal.jsx'
 import Toast from './components/Overlays/Toast.jsx'
@@ -40,6 +42,9 @@ const ApiSandboxPanel = lazy(() => import('./components/Panels/ApiSandboxPanel.j
 const HealthDashboard = lazy(() => import('./components/Panels/HealthDashboard.jsx').then(m => ({ default: m.HealthDashboard })))
 
 // Overlays & Layout
+// Used only when Tauri's own backend does not start in development (npm run dev:backend)
+const DEV_BACKEND = 'http://127.0.0.1:8008'
+
 import TitleBar from './components/TitleBar.jsx'
 import MainMenuBar from './components/Editor/MainMenuBar.jsx'
 import StatusBar from './components/StatusBar.jsx'
@@ -166,32 +171,35 @@ export default function App() {
         }
       })
     }
-    if (import.meta.env.DEV) {
-      setBackendUrl('http://127.0.0.1:8008')
-    } else {
-      let cancelled = false
-      const resolvePort = (retries = 20) => {
-        invoke('get_backend_port')
-          .then((port) => {
-            if (cancelled) return
-            if (port) {
-              setBackendUrl(`http://127.0.0.1:${port}`)
-            } else if (retries > 0) {
-              setTimeout(() => resolvePort(retries - 1), 1000)
-            }
-          })
-          .catch((err) => {
-            if (cancelled) return
-            if (retries > 0) {
-              setTimeout(() => resolvePort(retries - 1), 1000)
-            } else {
-              console.warn('Could not invoke get_backend_port:', err)
-            }
-          })
-      }
-      resolvePort()
-      return () => { cancelled = true }
+    // The backend that Tauri started, in development too. The bridge (agent stream) always
+    // uses it, so the panels must as well: an answer to the agent sent to another backend
+    // process is lost ("The agent is no longer waiting for this answer").
+    let cancelled = false
+    const resolvePort = (retries = 20) => {
+      invoke('get_backend_port')
+        .then((port) => {
+          if (cancelled) return
+          if (port) {
+            setBackendUrl(`http://127.0.0.1:${port}`)
+          } else if (retries > 0) {
+            setTimeout(() => resolvePort(retries - 1), 1000)
+          } else if (import.meta.env.DEV) {
+            setBackendUrl(DEV_BACKEND)
+          }
+        })
+        .catch((err) => {
+          if (cancelled) return
+          if (retries > 0) {
+            setTimeout(() => resolvePort(retries - 1), 1000)
+          } else if (import.meta.env.DEV) {
+            setBackendUrl(DEV_BACKEND)
+          } else {
+            console.warn('Could not invoke get_backend_port:', err)
+          }
+        })
     }
+    resolvePort()
+    return () => { cancelled = true }
   }, [setAuthStatus, setBackendUrl])
 
   // After login: wait for the backend, and let new users choose their AI once.
@@ -201,10 +209,12 @@ export default function App() {
     setApiStatus('checking')
 
     const resolveUrl = async () => {
-      if (import.meta.env.DEV) return 'http://127.0.0.1:8008'
       if (backendUrl) return backendUrl
-      const port = await invoke('get_backend_port')
-      if (!port) throw new Error('Backend port not assigned yet')
+      const port = await invoke('get_backend_port').catch(() => null)
+      if (!port) {
+        if (import.meta.env.DEV) return DEV_BACKEND // Tauri's backend is still starting
+        throw new Error('Backend port not assigned yet')
+      }
       const url = `http://127.0.0.1:${port}`
       if (!cancelled) setBackendUrl(url)
       return url
@@ -236,6 +246,23 @@ export default function App() {
   useEffect(() => {
     if (loaded && authStatus.authenticated && apiStatus === 'configured') askTrust(rootPath)
   }, [loaded, authStatus.authenticated, apiStatus, rootPath])
+
+  // The branch in the status bar belongs to the open folder, also before the Git panel is opened (UI-31)
+  useEffect(() => {
+    if (!rootPath || !window.electron?.git?.status) return
+    let cancelled = false
+    window.electron.git.status(rootPath)
+      .then((status) => { if (!cancelled && status) useStore.getState().setGitStatus(status) })
+      .catch(() => { if (!cancelled) useStore.getState().setGitStatus({ branch: '', files: [], ahead: 0, behind: 0 }) })
+    return () => { cancelled = true }
+  }, [rootPath])
+
+  // Open tabs follow the disk whatever the sidebar shows (the Explorer only refreshes its tree)
+  useEffect(() => startProjectWatcher(window.electron?.fs, rootPath, reloadChangedTabs), [rootPath])
+
+  // The agent's steps are received here, not in the chat: App is always shown, so a question
+  // or the end of a task is not lost while the chat is closed or hidden.
+  useEffect(() => window.electron?.rag?.onAgentStep?.((step) => useStore.getState().appendAgentStep(step)), [])
 
   useEffect(() => {
     // Inject active theme class name to document element for targeted retro styles
@@ -396,14 +423,8 @@ export default function App() {
         }
       }
       
-      const markers = (diagnostics || []).map(d => ({
-        message: d.message,
-        line: (d.range?.start?.line ?? 0) + 1,
-        startColumn: (d.range?.start?.character ?? 0) + 1,
-        endLine: (d.range?.end?.line ?? 0) + 1,
-        endColumn: (d.range?.end?.character ?? 0) + 1,
-        severity: d.severity === 1 ? 'error' : d.severity === 2 ? 'warning' : 'info'
-      }))
+      // RUN-28: accepts language-server and save-check shapes
+      const markers = toMarkers(diagnostics)
       
       useStore.getState().setDiagnostics(filePath, markers)
     })
@@ -411,17 +432,26 @@ export default function App() {
     return () => off()
   }, [])
 
-  if (!loaded) return <div className="flex h-screen items-center justify-center bg-slate-950 text-slate-500">Loading Aeres…</div>
-  if (!authStatus.authenticated) return <div className="h-screen w-screen bg-slate-950"><AuthModal onCheckAgain={() => window.location.reload()} /></div>
-  if (apiStatus === 'checking') {
+  // The window has no system frame: the screens before the IDE need their own bar to move,
+  // minimise and close the window (UI-26). It sits above their full-window overlays.
+  const framed = (screen) => (
+    <>
+      {screen}
+      <div className="fixed inset-x-0 top-0 z-[10000]"><TitleBar minimal /></div>
+    </>
+  )
+  const earlyScreen = (() => {
+    if (!loaded) return <div className="flex h-screen items-center justify-center bg-slate-950 text-slate-500">Loading Aeres…</div>
+    if (!authStatus.authenticated) return <div className="h-screen w-screen bg-slate-950"><AuthModal onCheckAgain={() => window.location.reload()} /></div>
+    if (apiStatus === 'checking') {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0f0f1a] text-pink-100/80 gap-3">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-pink-400 border-t-transparent" />
         <p className="text-sm font-medium">Starting Aeres AI engine & checking API configuration…</p>
       </div>
     )
-  }
-  if (apiStatus === 'error') {
+    }
+    if (apiStatus === 'error') {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0f0f1a] text-center px-6 gap-4">
         <h2 className="text-xl font-bold text-white">Could not reach the Aeres AI backend</h2>
@@ -437,14 +467,18 @@ export default function App() {
         </button>
       </div>
     )
-  }
-  if (apiStatus === 'missing') {
+    }
+    if (apiStatus === 'missing') {
     return (
       <div className="h-screen w-screen bg-[#0f0f1a]">
         <OnboardingModal onComplete={() => { localStorage.setItem('aeres-ai-chosen', '1'); setApiStatus('configured') }} />
       </div>
     )
-  }
+    }
+
+    return null
+  })()
+  if (earlyScreen) return framed(earlyScreen)
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-slate-950/60 font-sans text-slate-300">
@@ -615,7 +649,7 @@ export default function App() {
         </div>
 
         {/* 2. SIDEBAR */}
-        {!zenMode && !['radar', 'perf', 'arch', 'sunburst', 'preview', 'api'].includes(activeSidebarTab) && (
+        {!zenMode && !EDITOR_COVERING_VIEWS.includes(activeSidebarTab) && (
           <div className="relative flex shrink-0 flex-col overflow-hidden border-r border-slate-800/50 bg-slate-950/40 backdrop-blur-md aeres-layout-sidebar" style={{ width: sidebarWidth }}>
             <div className="flex h-9 shrink-0 items-center px-4 text-[11px] font-bold uppercase tracking-widest text-slate-500 border-b border-slate-800/30">
               {ACTIVITY_ICONS.find(i => i.id === activeSidebarTab)?.label || (activeSidebarTab === 'sessions' ? 'Focus Sessions' : 'Explorer')}
@@ -681,7 +715,7 @@ export default function App() {
         </div>
 
         {/* 4. OVERLAYS / RIGHT PANELS */}
-        {!zenMode && rightPanelOpen && !(activeSidebarTab === 'radar' || activeSidebarTab === 'sunburst' || activeSidebarTab === 'preview' || activeSidebarTab === 'api' || activeRightTab === 'causemap') && (
+        {!zenMode && rightPanelOpen && !(FULL_WIDTH_VIEWS.includes(activeSidebarTab) || activeRightTab === 'causemap') && (
           <div className="shrink-0 overflow-hidden border-l border-slate-800/50 bg-slate-900/70 backdrop-blur-3xl z-20 aeres-layout-right-panel" style={{ width: rightPanelWidth }}>
             <div className="flex h-9 items-center justify-between border-b border-slate-800/30 px-2 bg-slate-950/40">
               <div className="flex items-center gap-1.5">

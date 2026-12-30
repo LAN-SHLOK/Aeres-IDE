@@ -129,33 +129,53 @@ def get_package_migration_docs(package_name: str) -> list:
         print(f"[VectorDB] get_package_migration_docs error: {e}")
         return []
 
+def _catalyst_text(node: dict) -> str:
+    """What a question is compared with: name, docstring and the start of the code.
+    Only name and docstring were used, so Go, Rust, Java and Markdown pieces (no docstring,
+    names like chunk_3) all looked the same to the search (AI-31)."""
+    parts = [f"{node['type']} {node['name']}"]
+    for text in (node.get("docstring") or "", (node.get("code") or "")[:1500]):
+        if text and text not in parts:
+            parts.append(text)
+    return "\n".join(parts)
+
+
+def _max_batch(col) -> int:
+    """Chroma refuses more rows than this in one call (5461 here)."""
+    client = getattr(col, "_client", None) or _client
+    try:
+        return max(1, int(client.get_max_batch_size()))
+    except Exception:
+        return 5000
+
+
 def store_catalyst_nodes(nodes: list, repo_name: str):
-    col = get_catalyst_collection()
+    """Replace the repository's pieces. The old index stays until the new one is stored completely."""
     if not nodes:
         return
-    # Files that are gone since the last time must not be found any more
-    col.delete(where={"repo": repo_name})
-    # Prepare text for embedding (combine name and docstring)
-    texts_to_embed = [f"{n['type']} {n['name']}\n{n.get('docstring', '')}" for n in nodes]
-    embeddings = generate_embeddings(texts_to_embed)
+    col = get_catalyst_collection()
+    texts = [_catalyst_text(n) for n in nodes]
+    embeddings = generate_embeddings(texts)  # the slow part, before anything changes
     ids = [f"{repo_name}_{n['file_path']}_{n['type']}_{n['name']}_{i}" for i, n in enumerate(nodes)]
-    
-    metadatas = []
-    for n in nodes:
-        metadatas.append({
-            "repo": repo_name,
-            "file_path": n["file_path"],
-            "type": n["type"],
-            "name": n["name"],
-            "code_snippet": n.get("code", "")[:2000] # truncate code to save space
-        })
-        
-    col.upsert(
-        ids=ids,
-        embeddings=embeddings,
-        documents=texts_to_embed,
-        metadatas=metadatas,
-    )
+    metadatas = [{
+        "repo": repo_name,
+        "file_path": n["file_path"],
+        "type": n["type"],
+        "name": n["name"],
+        "code_snippet": n.get("code", "")[:2000],  # truncate code to save space
+    } for n in nodes]
+
+    old = set(col.get(where={"repo": repo_name}, include=[])["ids"])
+    # In parts: one call with 6000 pieces failed after the old index was already deleted (AI-32)
+    size = _max_batch(col)
+    for i in range(0, len(ids), size):
+        col.upsert(ids=ids[i:i + size], embeddings=embeddings[i:i + size],
+                   documents=texts[i:i + size], metadatas=metadatas[i:i + size])
+    # Pieces of files that are gone since the last import
+    stale = list(old - set(ids))
+    for i in range(0, len(stale), size):
+        col.delete(ids=stale[i:i + size])
+
 
 def query_catalyst_nodes(query: str, repo_name: str, n_results: int = 5) -> list:
     try:

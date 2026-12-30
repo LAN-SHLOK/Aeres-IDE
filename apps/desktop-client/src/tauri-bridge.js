@@ -3,6 +3,7 @@ import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialo
 import { type as osType, platform as osPlatform } from '@tauri-apps/plugin-os'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { aiHeaders } from './utils/aiProviders.js'
+import { isTrusted } from './utils/trust.js'
 
 // Cache platform info synchronously at load time
 let _isMac = false
@@ -89,7 +90,7 @@ let agentAbort = null
  */
 let watchedPath = null
 
-async function fetchProxy(endpoint, method = 'GET', body = null, retries = 5) {
+async function fetchProxy(endpoint, method = 'GET', body = null, retries = 5, headers = {}, signal = undefined) {
   try {
     let port = 8008;
     try {
@@ -98,7 +99,7 @@ async function fetchProxy(endpoint, method = 'GET', body = null, retries = 5) {
       console.warn('Tauri invoke failed, using default port 8008');
     }
     const url = `http://127.0.0.1:${port}${endpoint}`
-    const opts = { method, headers: { 'Content-Type': 'application/json' } }
+    const opts = { method, headers: { 'Content-Type': 'application/json', ...headers }, signal }
 
     if (body) opts.body = JSON.stringify(body)
     
@@ -108,10 +109,10 @@ async function fetchProxy(endpoint, method = 'GET', body = null, retries = 5) {
     } catch (err) {
       // If it's a network error (e.g. Failed to fetch) and we have retries left, wait and retry.
       // This handles the PyInstaller onefile startup delay where the sidecar takes 5-15s to extract and run.
-      if (retries > 0 && err.message && err.message.includes('Failed to fetch')) {
+      if (retries > 0 && !signal?.aborted && err.message && err.message.includes('Failed to fetch')) {
         console.warn(`[fetchProxy] Backend not ready yet, retrying in 3s... (${retries} retries left)`);
         await new Promise(resolve => setTimeout(resolve, 3000));
-        return await fetchProxy(endpoint, method, body, retries - 1);
+        return await fetchProxy(endpoint, method, body, retries - 1, headers, signal);
       }
       throw err;
     }
@@ -136,6 +137,11 @@ async function fetchProxy(endpoint, method = 'GET', body = null, retries = 5) {
     throw e
   }
 }
+
+// The project's own git settings can start programs (filters, hooks...). The backend allows
+// them only for a folder the user trusts.
+const gitProxy = (rootPath, endpoint, method, body) =>
+  fetchProxy(endpoint, method, body, 5, isTrusted(rootPath) ? { 'X-Aeres-Trusted': '1' } : {})
 
 // ── Agent edit application (write_file / edit_file / multi_edit_file) ──
 
@@ -669,32 +675,32 @@ window.electron = {
   // Git (Python backend proxy)
   git: {
     causalChain: async (opts) => await fetchProxy('/api/git/causal-chain', 'POST', opts),
-    blameLine: async (rootPath, file, line) => await fetchProxy(`/api/git/blame?path=${encodeURIComponent(rootPath)}&file=${encodeURIComponent(file)}&line=${line}`, 'GET').then(res => res.blame),
-    diff: async (rootPath, file, staged) => await fetchProxy(`/api/git/diff?path=${encodeURIComponent(rootPath)}&file=${encodeURIComponent(file || '')}&staged=${!!staged}`, 'GET').then(res => res.diff || ''),
+    blameLine: async (rootPath, file, line) => await gitProxy(rootPath, `/api/git/blame?path=${encodeURIComponent(rootPath)}&file=${encodeURIComponent(file)}&line=${line}`, 'GET').then(res => res.blame),
+    diff: async (rootPath, file, staged) => await gitProxy(rootPath, `/api/git/diff?path=${encodeURIComponent(rootPath)}&file=${encodeURIComponent(file || '')}&staged=${!!staged}`, 'GET').then(res => res.diff || ''),
     generateCommit: async (diff) => await fetchProxy('/api/git/generate-commit', 'POST', { diff }).then(res => res.message || ''),
-    branches: async (rootPath) => await fetchProxy(`/api/git/branches?path=${encodeURIComponent(rootPath)}`, 'GET'),
-    log: async (rootPath, n) => await fetchProxy(`/api/git/log?path=${encodeURIComponent(rootPath)}&n=${n || 30}`, 'GET').then(res => res.log || []),
-    graph: async (rootPath, n, all) => await fetchProxy(`/api/git/graph?path=${encodeURIComponent(rootPath)}&n=${n}&all=${!!all}`, 'GET'),
-    commitFiles: async (rootPath, commit) => await fetchProxy(`/api/git/commit-files?path=${encodeURIComponent(rootPath)}&commit=${commit}`, 'GET').then(res => res.files),
-    init: async (rootPath) => await fetchProxy('/api/git/init', 'POST', { path: rootPath }),
-    status: async (rootPath) => await fetchProxy(`/api/git/status?path=${encodeURIComponent(rootPath)}`, 'GET'),
-    createBranch: async (rootPath, name, checkout) => await fetchProxy('/api/git/create_branch', 'POST', { path: rootPath, name, checkout }),
-    switchBranch: async (rootPath, name) => await fetchProxy('/api/git/switch_branch', 'POST', { path: rootPath, name }),
-    push: async (rootPath, force, auth) => await fetchProxy('/api/git/push', 'POST', { path: rootPath, force: !!force, ...(auth || {}) }),
-    pull: async (rootPath, auth) => await fetchProxy('/api/git/pull', 'POST', { path: rootPath, ...(auth || {}) }),
-    fetch: async (rootPath, auth) => await fetchProxy('/api/git/fetch', 'POST', { path: rootPath, ...(auth || {}) }),
-    stage: async (rootPath, files) => await fetchProxy('/api/git/stage', 'POST', { path: rootPath, files }),
-    unstage: async (rootPath, files) => await fetchProxy('/api/git/unstage', 'POST', { path: rootPath, files }),
-    commit: async (rootPath, message, amend) => await fetchProxy('/api/git/commit', 'POST', { path: rootPath, message, amend: !!amend }),
-    uploadCheck: async (rootPath) => await fetchProxy(`/api/git/upload_check?path=${encodeURIComponent(rootPath)}`, 'GET'),
-    addIgnores: async (rootPath) => await fetchProxy('/api/git/add_ignores', 'POST', { path: rootPath }),
-    stash: async (rootPath) => await fetchProxy('/api/git/stash', 'POST', { path: rootPath }),
-    stashPop: async (rootPath) => await fetchProxy('/api/git/stash_pop', 'POST', { path: rootPath }),
-    discardFile: async (rootPath, file) => await fetchProxy('/api/git/discard', 'POST', { path: rootPath, file }),
-    resolve: async (rootPath, file, side) => await fetchProxy('/api/git/resolve', 'POST', { path: rootPath, file, side }),
-    mergeAbort: async (rootPath) => await fetchProxy('/api/git/merge_abort', 'POST', { path: rootPath }),
-    setConfig: async (rootPath, name, email) => await fetchProxy('/api/git/config', 'POST', { path: rootPath, name, email }),
-    addRemote: async (rootPath, url) => await fetchProxy('/api/git/add_remote', 'POST', { path: rootPath, url })
+    branches: async (rootPath) => await gitProxy(rootPath, `/api/git/branches?path=${encodeURIComponent(rootPath)}`, 'GET'),
+    log: async (rootPath, n) => await gitProxy(rootPath, `/api/git/log?path=${encodeURIComponent(rootPath)}&n=${n || 30}`, 'GET').then(res => res.log || []),
+    graph: async (rootPath, n, all) => await gitProxy(rootPath, `/api/git/graph?path=${encodeURIComponent(rootPath)}&n=${n}&all=${!!all}`, 'GET'),
+    commitFiles: async (rootPath, commit) => await gitProxy(rootPath, `/api/git/commit-files?path=${encodeURIComponent(rootPath)}&commit=${commit}`, 'GET').then(res => res.files),
+    init: async (rootPath) => await gitProxy(rootPath, '/api/git/init', 'POST', { path: rootPath }),
+    status: async (rootPath) => await gitProxy(rootPath, `/api/git/status?path=${encodeURIComponent(rootPath)}`, 'GET'),
+    createBranch: async (rootPath, name, checkout) => await gitProxy(rootPath, '/api/git/create_branch', 'POST', { path: rootPath, name, checkout }),
+    switchBranch: async (rootPath, name) => await gitProxy(rootPath, '/api/git/switch_branch', 'POST', { path: rootPath, name }),
+    push: async (rootPath, force, auth) => await gitProxy(rootPath, '/api/git/push', 'POST', { path: rootPath, force: !!force, ...(auth || {}) }),
+    pull: async (rootPath, auth) => await gitProxy(rootPath, '/api/git/pull', 'POST', { path: rootPath, ...(auth || {}) }),
+    fetch: async (rootPath, auth) => await gitProxy(rootPath, '/api/git/fetch', 'POST', { path: rootPath, ...(auth || {}) }),
+    stage: async (rootPath, files) => await gitProxy(rootPath, '/api/git/stage', 'POST', { path: rootPath, files }),
+    unstage: async (rootPath, files) => await gitProxy(rootPath, '/api/git/unstage', 'POST', { path: rootPath, files }),
+    commit: async (rootPath, message, amend) => await gitProxy(rootPath, '/api/git/commit', 'POST', { path: rootPath, message, amend: !!amend }),
+    uploadCheck: async (rootPath) => await gitProxy(rootPath, `/api/git/upload_check?path=${encodeURIComponent(rootPath)}`, 'GET'),
+    addIgnores: async (rootPath) => await gitProxy(rootPath, '/api/git/add_ignores', 'POST', { path: rootPath }),
+    stash: async (rootPath) => await gitProxy(rootPath, '/api/git/stash', 'POST', { path: rootPath }),
+    stashPop: async (rootPath) => await gitProxy(rootPath, '/api/git/stash_pop', 'POST', { path: rootPath }),
+    discardFile: async (rootPath, file) => await gitProxy(rootPath, '/api/git/discard', 'POST', { path: rootPath, file }),
+    resolve: async (rootPath, file, side) => await gitProxy(rootPath, '/api/git/resolve', 'POST', { path: rootPath, file, side }),
+    mergeAbort: async (rootPath) => await gitProxy(rootPath, '/api/git/merge_abort', 'POST', { path: rootPath }),
+    setConfig: async (rootPath, name, email) => await gitProxy(rootPath, '/api/git/config', 'POST', { path: rootPath, name, email }),
+    addRemote: async (rootPath, url) => await gitProxy(rootPath, '/api/git/add_remote', 'POST', { path: rootPath, url })
   },
 
   // Contract Observer
@@ -709,8 +715,9 @@ window.electron = {
     applyAgentEdit,
     resolvePath: resolveAgentPath,
     agentEdit: async (opts) => await fetchProxy('/api/rag/agent-edit', 'POST', opts),
-    query: async (question, context, { rootPath, history } = {}) =>
-      await fetchProxy('/api/rag/query', 'POST', { question, context, root_path: rootPath || null, history: history || [] }),
+    // `signal` stops the answer (Interrupt, Clear)
+    query: async (question, context, { rootPath, history, images, signal } = {}) =>
+      await fetchProxy('/api/rag/query', 'POST', { question, context, root_path: rootPath || null, history: history || [], images: images || [] }, 5, {}, signal),
     autocomplete: async ({ filePath, ...opts }) => await fetchProxy('/api/rag/autocomplete', 'POST', { ...opts, file_path: filePath || '' }),
     interrupt: () => agentAbort?.abort(),
     onAgentStep: (cb) => {

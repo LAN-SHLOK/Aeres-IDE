@@ -60,15 +60,16 @@ const TOOL_LABELS = {
 
 // Agent Step Component
 
-function AgentStep({ step }) {
+function AgentStep({ step, live, running }) {
   const [expanded, setExpanded] = useState(false)
   
   if (step.type === 'thinking') {
+    // Only the newest step of a running task is still happening; older ones are history
     return (
-      <div className="flex items-center gap-2 text-[11px] text-slate-400 py-1.5 px-2 bg-slate-950/20 rounded-xl border border-slate-800/40 my-1 animate-pulse">
-        <div className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] animate-ping" />
-        <span className="font-extrabold uppercase tracking-widest text-[10px] text-[#7C3AED]">Thinking</span>
-        <span className="italic truncate">{step.content}</span>
+      <div className={`flex items-center gap-2 text-[11px] text-slate-400 py-1.5 px-2 bg-slate-950/20 rounded-xl border border-slate-800/40 my-1 ${live ? 'animate-pulse' : 'opacity-70'}`}>
+        <div className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-[#7C3AED] animate-ping' : 'bg-slate-600'}`} />
+        <span className={`font-extrabold uppercase tracking-widest text-[10px] ${live ? 'text-[#7C3AED]' : 'text-slate-500'}`}>{live ? 'Thinking' : 'Step'}</span>
+        <span className="italic truncate">{live ? step.content : step.content.replace(/\.\.\.$|…$/, '')}</span>
       </div>
     )
   }
@@ -88,8 +89,10 @@ function AgentStep({ step }) {
           {query && <span className="text-slate-500 truncate max-w-[80px] font-mono text-[10px] bg-slate-900/60 px-1.5 py-0.5 rounded">{query}</span>}
           {step.status === 'done' ? (
             <span className="ml-auto text-emerald-400 bg-emerald-950/40 p-0.5 rounded-full border border-emerald-500/30"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4.5"><polyline points="20 6 9 17 4 12"/></svg></span>
-          ) : (
+          ) : running ? (
             <div className="ml-auto w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+          ) : (
+            <span className="ml-auto text-[10px] text-slate-500" title="The task ended before this step finished">stopped</span>
           )}
         </button>
       </div>
@@ -341,6 +344,7 @@ export default function RagChat() {
   const [attachedImages, setAttachedImages] = useState([])
   const scrollRef = useRef(null)
   const fileInputRef = useRef(null)
+  const inputRef = useRef(null)
 
   // Voice Typing Speech Recognition state & hooks
   const [listening, setListening] = useState(false)
@@ -399,90 +403,8 @@ export default function RagChat() {
     }
   ]
 
-  // Interop event listeners for CodeCanvas right click custom menu
-  useEffect(() => {
-    const handleAddFile = (e) => {
-      const { name } = e.detail
-      setInput((prev) => prev + `@${name} `)
-      const inp = document.querySelector('input[placeholder*="Tell me"], input[placeholder*="Ask about"]')
-      if (inp) inp.focus()
-    }
-
-    const handleFocusChat = () => {
-      const inp = document.querySelector('input[placeholder*="Tell me"], input[placeholder*="Ask about"]')
-      if (inp) inp.focus()
-    }
-
-    const handleSendChat = async (e) => {
-      setMode('chat')
-      const prompt = e.detail
-      setInput(prompt)
-      setTimeout(async () => {
-        const electron = window.electron
-        if (!electron?.rag?.query) return
-        setChatLoading(true)
-        appendChatMessage({ role: 'user', content: prompt })
-        try {
-          const activeTab = useStore.getState().tabs.find((t) => t.id === useStore.getState().activeTabId)
-          const context = activeTab?.content?.slice(0, 3000) || ''
-          const data = await electron.rag.query(prompt, context, { rootPath: useStore.getState().rootPath })
-          appendChatMessage({ role: 'assistant', content: data.answer || 'No answer.' })
-          setInput('')
-        } catch (err) {
-          appendChatMessage({ role: 'assistant', content: `Error: ${err.message}` })
-        } finally {
-          setChatLoading(false)
-        }
-      }, 50)
-    }
-
-    const handleSendAgent = async (e) => {
-      setMode('agent')
-      const prompt = e.detail
-      setInput(prompt)
-      setTimeout(async () => {
-        const electron = window.electron
-        if (!electron?.rag?.agentStream) return
-        appendAgentMessage({ role: 'user', content: prompt })
-        clearAgentSteps()
-        setAgentRunning(true)
-        try {
-          const activeTab = useStore.getState().tabs.find((t) => t.id === useStore.getState().activeTabId)
-          await electron.rag.agentStream({
-            instruction: prompt,
-            context: activeTab?.content?.slice(0, 3000) || '',
-            filePath: activeTab?.path || '',
-            rootPath: useStore.getState().rootPath || '',
-            images: []
-          })
-        } catch (err) {
-          appendAgentMessage({ role: 'assistant', content: `Error: ${err.message}` })
-          setAgentRunning(false)
-        }
-      }, 50)
-    }
-
-    document.addEventListener('aeres:add-to-chat', handleAddFile)
-    document.addEventListener('aeres:focus-chat', handleFocusChat)
-    document.addEventListener('aeres:send-chat-prompt', handleSendChat)
-    document.addEventListener('aeres:send-agent-prompt', handleSendAgent)
-
-    return () => {
-      document.removeEventListener('aeres:add-to-chat', handleAddFile)
-      document.removeEventListener('aeres:focus-chat', handleFocusChat)
-      document.removeEventListener('aeres:send-chat-prompt', handleSendChat)
-      document.removeEventListener('aeres:send-agent-prompt', handleSendAgent)
-    }
-  }, [appendChatMessage, appendAgentMessage, clearAgentSteps, setAgentRunning, setMode])
-
-  // Listen for agent step events
-  useEffect(() => {
-    if (!window.electron?.rag?.onAgentStep) return
-    const off = window.electron.rag.onAgentStep((step) => {
-      appendAgentStep(step)
-    })
-    return () => off()
-  }, [appendAgentStep])
+  // Steps of the agent are received in App.jsx (always shown), requests from the editor
+  // arrive through the store: see the chatRequests effect below.
 
   const startListening = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
@@ -621,6 +543,16 @@ export default function RagChat() {
     }
   }
 
+  // One AbortController per chat answer, kept in the store so Interrupt and Clear can stop it
+  const startChatWork = () => {
+    const controller = new AbortController()
+    useStore.setState({ chatAbort: controller })
+    return controller.signal
+  }
+  const endChatWork = (signal) => {
+    if (useStore.getState().chatAbort?.signal === signal) useStore.setState({ chatAbort: null })
+  }
+
   const handleImageAdd = (base64) => {
     compressImage(base64, (compressed) => {
       setAttachedImages((prev) => [...prev, compressed])
@@ -681,6 +613,7 @@ export default function RagChat() {
     if (mode === 'agent') appendAgentMessage(targetMsg)
     else appendChatMessage(targetMsg)
 
+    const signal = startChatWork()
     setChatLoading(true)
     setStreamedCatalystAnswer('**Ingesting repository...**\n*Downloading codebase, parsing Abstract Syntax Trees, and generating vector embeddings. This may take up to a minute for large repositories.*')
     try {
@@ -688,7 +621,8 @@ export default function RagChat() {
       const res = await fetch(`${backendUrl || 'http://localhost:8008'}/api/catalyst/ingest-repo`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ github_url: catalystUrl })
+        body: JSON.stringify({ github_url: catalystUrl }),
+        signal,
       })
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}))
@@ -706,7 +640,8 @@ export default function RagChat() {
       const dPromise = fetch(`${backendUrl || 'http://localhost:8008'}/api/catalyst/diagram-blueprint`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repo_name: repoName, issue_text: catalystQuery })
+        body: JSON.stringify({ repo_name: repoName, issue_text: catalystQuery }),
+        signal,
       }).then(res => res.json()).catch(err => ({ diagram_data: null }))
 
       let fullAnswer = ""
@@ -716,7 +651,8 @@ export default function RagChat() {
         const qRes = await fetch(`${backendUrl || 'http://localhost:8008'}/api/catalyst/query-issue-stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ repo_name: repoName, issue_text: catalystQuery })
+          body: JSON.stringify({ repo_name: repoName, issue_text: catalystQuery }),
+          signal,
         })
 
         if (!qRes.ok) throw new Error('Stream endpoint returned ' + qRes.status)
@@ -737,12 +673,14 @@ export default function RagChat() {
           setStreamedCatalystAnswer(fullAnswer)
         }
       } catch (streamErr) {
+        if (signal.aborted) throw streamErr
         console.warn('[Catalyst] Stream failed, falling back to non-stream:', streamErr.message)
         setStreamedCatalystAnswer('*Stream unavailable — using standard query...*')
         const fallbackRes = await fetch(`${backendUrl || 'http://localhost:8008'}/api/catalyst/query-issue`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ repo_name: repoName, issue_text: catalystQuery })
+          body: JSON.stringify({ repo_name: repoName, issue_text: catalystQuery }),
+          signal,
         })
         const fallbackData = await fallbackRes.json()
         fullAnswer = fallbackData.answer || 'No architecture plan generated.'
@@ -759,11 +697,13 @@ export default function RagChat() {
       if (mode === 'agent') appendAgentMessage(resultMsg)
       else appendChatMessage(resultMsg)
     } catch (err) {
+      if (signal.aborted) return // stopped by Interrupt or Clear
       console.error(err)
       const errMsg = { role: 'assistant', content: `**Catalyst Error**: ${err.message}` }
       if (mode === 'agent') appendAgentMessage(errMsg)
       else appendChatMessage(errMsg)
     } finally {
+      endChatWork(signal)
       setChatLoading(false)
       setStreamedCatalystAnswer('')
       setCatalystUrl('')
@@ -791,141 +731,137 @@ export default function RagChat() {
   }, [input, tabs, activeTabId, rootPath, agentMessages])
 
   // Regular chat
-  const handleChatSend = useCallback(async (question) => {
+  const handleChatSend = useCallback(async (question, images = []) => {
     const e = window.electron
     if (!e?.rag?.query) return
     
+    const signal = startChatWork()
     setChatLoading(true)
     try {
       const activeTab = tabs.find((t) => t.id === activeTabId)
       const context = activeTab?.content?.slice(0, 3000) || ''
       // Read the live list: the message just sent is its last entry
       const history = useStore.getState().chatMessages.slice(-7, -1).map(m => ({ role: m.role, content: m.content }))
-      const data = await e.rag.query(question, context, { rootPath, history })
+      const data = await e.rag.query(question, context, { rootPath, history, images, signal })
       appendChatMessage({ role: 'assistant', content: data.answer || 'No answer.' })
+    } catch (err) {
+      if (!signal.aborted) throw err // stopped by Interrupt or Clear: no message
     } finally {
+      endChatWork(signal)
       setChatLoading(false)
     }
   }, [tabs, activeTabId, rootPath, appendChatMessage])
 
-  const handleSend = useCallback(async (customQuery) => {
+  /**
+   * Sends a message. `options.mode` picks Chat or Agent for this message, whatever the panel
+   * shows right now (the workflow buttons and the editor menu need Agent or Chat directly).
+   * `options.images: false` leaves the pictures in the box for the next message.
+   */
+  const handleSend = useCallback(async (customQuery, options = {}) => {
+    const sendMode = options.mode || mode
     const q = (typeof customQuery === 'string' ? customQuery : input).trim()
-    const imgs = [...attachedImages]
-    if ((!q && imgs.length === 0) || agentRunning) return
-    
+    const imgs = options.images === false ? [] : [...attachedImages]
+    if (!q && imgs.length === 0) return
+    if (useStore.getState().agentRunning) {
+      useStore.getState().showToast?.('The agent is still working. Wait for it, or press Interrupt.', 'error')
+      return
+    }
+    if (sendMode !== mode) setMode(sendMode)
+
     if (typeof customQuery !== 'string') {
       setInput('')
     }
-    setAttachedImages([])
-    
-    const newMsg = { 
-      role: 'user', 
-      content: q + (imgs.length > 0 ? `\n\n[Attached ${imgs.length} image(s)]` : '') 
-    }
+    if (imgs.length) setAttachedImages([])
 
-    if (mode === 'agent') {
-      appendAgentMessage(newMsg)
-    } else {
-      appendChatMessage(newMsg)
-    }
-    
+    const say = sendMode === 'agent' ? appendAgentMessage : appendChatMessage
+    say({
+      role: 'user',
+      content: q + (imgs.length > 0 ? `\n\n[Attached ${imgs.length} image(s)]` : '')
+    })
+
     try {
-      if (q.startsWith('/ingest-repo ')) {
-        const url = q.replace('/ingest-repo ', '').trim()
+      if (q.startsWith('/ingest-repo ') || q.startsWith('/catalyst ')) {
+        const signal = startChatWork()
         setChatLoading(true)
-        const res = await fetch(`${backendUrl || 'http://localhost:8000'}/api/catalyst/ingest-repo`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ github_url: url })
-        })
-        const data = await res.json()
-        setChatLoading(false)
-        if (mode === 'agent') {
-          appendAgentMessage({ role: 'assistant', content: data.message || data.detail || 'Ingestion complete.' })
-        } else {
-          appendChatMessage({ role: 'assistant', content: data.message || data.detail || 'Ingestion complete.' })
-        }
-        return
-      }
-
-      if (q.startsWith('/catalyst ')) {
-        const parts = q.replace('/catalyst ', '').trim().split(' ')
-        const repoName = parts[0]
-        const issueText = parts.slice(1).join(' ')
-        setChatLoading(true)
-        setStreamedCatalystAnswer('*Analyzing architectural patterns... (Waiting for AI)*') 
-        
         try {
+          if (q.startsWith('/ingest-repo ')) {
+            const url = q.replace('/ingest-repo ', '').trim()
+            const res = await fetch(`${backendUrl || 'http://localhost:8008'}/api/catalyst/ingest-repo`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ github_url: url }),
+              signal,
+            })
+            const data = await res.json().catch(() => ({}))
+            say({ role: 'assistant', content: data.message || data.detail || (res.ok ? 'Ingestion complete.' : `Import failed (HTTP ${res.status}).`) })
+            return
+          }
+
+          const parts = q.replace('/catalyst ', '').trim().split(' ')
+          const repoName = parts[0]
+          const issueText = parts.slice(1).join(' ')
+          setStreamedCatalystAnswer('*Analyzing architectural patterns... (Waiting for AI)*')
+
           const dPromise = fetch(`${backendUrl || 'http://localhost:8008'}/api/catalyst/diagram-blueprint`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ repo_name: repoName, issue_text: issueText })
-          }).then(res => res.json()).catch(err => ({ diagram_data: null }))
-          
+            body: JSON.stringify({ repo_name: repoName, issue_text: issueText }),
+            signal,
+          }).then(res => res.json()).catch(() => ({ diagram_data: null }))
+
           const qRes = await fetch(`${backendUrl || 'http://localhost:8008'}/api/catalyst/query-issue-stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ repo_name: repoName, issue_text: issueText })
+            body: JSON.stringify({ repo_name: repoName, issue_text: issueText }),
+            signal,
           })
-
           if (!qRes.ok) throw new Error('Failed to query architecture')
 
           const reader = qRes.body.getReader()
           const decoder = new TextDecoder("utf-8")
           let fullAnswer = ""
-          let firstChunkReceived = false
-
           while (true) {
             const { done, value } = await reader.read()
             if (done) break
-            const chunk = decoder.decode(value, { stream: true })
-            if (!firstChunkReceived) {
-              fullAnswer = ""
-              firstChunkReceived = true
-            }
-            fullAnswer += chunk
+            fullAnswer += decoder.decode(value, { stream: true })
             setStreamedCatalystAnswer(fullAnswer)
           }
-
           const diagramResult = await dPromise
-          const resultMsg = { 
-            role: 'assistant', 
-            content: fullAnswer || 'No architecture plan generated.',
-            diagramData: diagramResult.diagram_data
-          }
-
-          setChatLoading(false)
-          setStreamedCatalystAnswer('')
-          
-          if (mode === 'agent') {
-            appendAgentMessage(resultMsg)
-          } else {
-            appendChatMessage(resultMsg)
-          }
+          say({ role: 'assistant', content: fullAnswer || 'No architecture plan generated.', diagramData: diagramResult.diagram_data })
         } catch (err) {
+          if (!signal.aborted) say({ role: 'assistant', content: err.message })
+        } finally {
+          // Always, also when the request failed: "thinking" must not stay on screen
+          endChatWork(signal)
           setChatLoading(false)
           setStreamedCatalystAnswer('')
-          if (mode === 'agent') appendAgentMessage({ role: 'assistant', content: err.message })
-          else appendChatMessage({ role: 'assistant', content: err.message })
         }
         return
       }
 
-      if (mode === 'agent') {
+      if (sendMode === 'agent') {
         await handleAgentSend(imgs, q)
       } else {
-        await handleChatSend(q)
+        await handleChatSend(q, imgs)
       }
     } catch (err) {
       console.error('[RagChat] error:', err)
-      if (mode === 'agent') {
-        appendAgentMessage({ role: 'assistant', content: `Error: ${err.message}` })
-      } else {
-        appendChatMessage({ role: 'assistant', content: `Error: ${err.message}` })
-      }
+      say({ role: 'assistant', content: `Error: ${err.message}` })
       setAgentRunning(false)
     }
-  }, [input, attachedImages, agentRunning, mode, handleAgentSend, handleChatSend, appendChatMessage, appendAgentMessage])
+  }, [input, attachedImages, mode, setMode, backendUrl, handleAgentSend, handleChatSend, appendChatMessage, appendAgentMessage, setAgentRunning])
+
+  // Requests from the editor menu, the architecture view and others (also those made while
+  // the chat was closed: the store keeps them until the chat is shown)
+  const chatRequests = useStore((s) => s.chatRequests)
+  useEffect(() => {
+    if (!chatRequests.length) return
+    for (const request of useStore.getState().takeChatRequests()) {
+      if (request.kind === 'add') setInput((prev) => `${prev}@${request.text} `)
+      else if (request.kind === 'chat' || request.kind === 'agent') handleSend(request.text, { mode: request.kind, images: false })
+    }
+    setTimeout(() => inputRef.current?.focus(), 0)
+  }, [chatRequests, handleSend])
 
   // The user's answer to the agent: do the action, then tell the backend the result
   const [confirmBusy, setConfirmBusy] = useState(false)
@@ -1014,7 +950,7 @@ export default function RagChat() {
         className="flex-1 overflow-y-auto px-3.5 py-4 space-y-4"
       >
         {/* Welcome screen for empty state */}
-        {messages.length === 0 && agentSteps.length === 0 && (
+        {messages.length === 0 && (mode !== 'agent' || agentSteps.length === 0) && (
           <div className="flex flex-col items-center justify-center mt-6 gap-3 select-none">
             <div className="w-full max-w-[290px] border-2 border-black bg-aeres-surface/30 p-4 rounded-3xl shadow-[2px_2px_0px_#000] text-center rotate-[-1deg] hover:rotate-0 transition-transform duration-300">
               <div className="mx-auto w-11 h-11 mb-3 flex items-center justify-center bg-aeres-violet/20 border-2 border-black rounded-2xl shadow-[2px_2px_0px_#000] text-lg text-aeres-violet">
@@ -1084,8 +1020,8 @@ export default function RagChat() {
                 
                 <button
                   onClick={() => {
+                    useStore.getState().stopAI()
                     setChatLoading(false)
-                    window.electron?.rag?.interrupt();
                   }}
                   className="ml-2 px-2 py-0.5 bg-red-500/20 text-red-500 border border-red-500/40 rounded-full text-[10px] font-black uppercase hover:bg-red-500 hover:text-black transition-all cursor-pointer shadow-[2px_2px_0px_#000]"
                 >
@@ -1103,7 +1039,7 @@ export default function RagChat() {
         )}
   
         {/* Agent steps */}
-        {agentSteps.length > 0 && (
+        {mode === 'agent' && agentSteps.length > 0 && (
           <div className="flex flex-col items-start w-full space-y-1.5">
             <span className="text-[11px] font-black uppercase tracking-widest mb-0.5 text-slate-400 flex items-center gap-1.5">
               <Zap size={12} className="animate-pulse text-aeres-violet" /> Agent Execution Console
@@ -1111,14 +1047,14 @@ export default function RagChat() {
             <div className="w-full rounded-2xl border-2 border-black bg-slate-950/30 px-3.5 py-3 shadow-[2px_2px_0px_#000]">
               <div className="border-l-2 border-[#7C3AED]/30 pl-3 space-y-2">
                 {agentSteps.map((step, i) => (
-                  <AgentStep key={i} step={step} />
+                  <AgentStep key={i} step={step} running={agentRunning} live={agentRunning && i === agentSteps.length - 1} />
                 ))}
               </div>
             </div>
           </div>
         )}
   
-        {agentChanges.length > 0 && !agentRunning && (
+        {mode === 'agent' && agentChanges.length > 0 && !agentRunning && (
           <div className="flex items-center gap-2 rounded-lg border border-aeres-border bg-slate-950/40 px-3 py-2 text-[12px] text-slate-300">
             <span className="flex-1" title={agentChanges.map((c) => c.path).join('\n')}>
               This task changed {agentChanges.length} {agentChanges.length === 1 ? 'file' : 'files'}.
@@ -1129,7 +1065,7 @@ export default function RagChat() {
 
         <ConfirmDialog confirm={pendingConfirm} busy={confirmBusy} onAccept={(text) => answerAgent(true, text)} onReject={() => answerAgent(false)} />
   
-        {agentRunning && !pendingConfirm && (
+        {mode === 'agent' && agentRunning && !pendingConfirm && (
           <div className="flex items-center gap-3 text-[11px] text-slate-500 pl-3">
             <div className="flex gap-1">
               <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '0ms' }} />
@@ -1139,10 +1075,7 @@ export default function RagChat() {
             <span className="font-extrabold uppercase tracking-widest text-[10px] text-aeres-violet animate-pulse">Agent running...</span>
             
             <button
-              onClick={() => {
-                window.electron?.rag?.interrupt()
-                setAgentRunning(false)
-              }}
+              onClick={() => useStore.getState().stopAI()}
               className="px-2 py-0.5 bg-red-500/20 text-red-500 border border-red-500/40 rounded-full text-[10px] font-black uppercase hover:bg-red-500 hover:text-black transition-all cursor-pointer shadow-[2px_2px_0px_#000]"
             >
               Interrupt
@@ -1256,16 +1189,9 @@ export default function RagChat() {
                 if (wf.name === 'Catalyst') {
                   setShowCatalystModal(true)
                 } else {
-                  setMode('agent')
-                  setInput(wf.prompt)
-                  if (!wf.prompt.endsWith(' ')) {
-                    // Wait for state to update before sending
-                    setTimeout(() => handleSend(wf.prompt), 50)
-                  } else {
-                    setTimeout(() => {
-                      document.querySelector('input[type="text"]')?.focus()
-                    }, 50)
-                  }
+                  // Sent as an Agent task even when the panel shows Chat: the mode is passed
+                  // along, not read from a state update that has not happened yet
+                  handleSend(wf.prompt, { mode: 'agent' })
                 }
               }}
               className="flex-shrink-0 px-3 py-1 rounded-full border-2 border-black bg-slate-950/40 text-[11px] text-slate-400 hover:text-white hover:bg-aeres-violet hover:text-black font-extrabold uppercase transition flex items-center gap-1 hover:scale-105 active:scale-95 shadow-[2px_2px_0px_#000] cursor-pointer"
@@ -1351,6 +1277,7 @@ export default function RagChat() {
         </button>
   
         <input
+          ref={inputRef}
           type="text"
           value={input}
           onChange={(e) => handleInputChange(e.target.value)}

@@ -1,6 +1,6 @@
 /** Python debugger client: talks to debugpy through the backend and keeps the store up to date. */
 import { useStore } from '../store.js'
-import { saveTab } from './fileActions.js'
+import { tabReadyToRun } from './fileActions.js'
 import { baseName } from './paths.js'
 
 let ws = null
@@ -102,15 +102,18 @@ function handleMessage(msg) {
   }
 }
 
-export async function startDebugging(tab) {
+export async function startDebugging(openTab) {
   stopDebugging()
-  if (tab.isDirty && !(await saveTab(tab.id))) return
+  const tab = await tabReadyToRun(openTab.id) // RUN-35: a new file gets its path when saved
+  if (!tab) return
   const store = useStore.getState()
   const backendUrl = store.backendUrl || 'http://127.0.0.1:8008'
   store.setDebugState('running')
   const socket = new WebSocket(window.electron.sidecar.wsUrl(backendUrl, '/api/debug/dap/ws'))
   ws = socket
-  socket.onopen = () => socket.send(JSON.stringify({ command: 'launch', file_path: tab.path }))
+  // RUN-30: debug with the Python environment picked in the status bar
+  const python = store.activeEnvironment?.path || ''
+  socket.onopen = () => socket.send(JSON.stringify({ command: 'launch', file_path: tab.path, python }))
   socket.onmessage = (e) => { if (ws === socket) handleMessage(JSON.parse(e.data)) }
   socket.onerror = () => { if (ws === socket) print('stderr', 'Could not connect to the debugger.') }
   socket.onclose = () => { if (ws === socket) stopDebugging() }
@@ -149,6 +152,12 @@ export async function debugCommand(command) {
   } catch (err) {
     print('stderr', err.message)
   }
+}
+
+/** RUN-30: send a line to the program, for input() */
+export function sendProgramInput(text) {
+  if (ws?.readyState !== WebSocket.OPEN) throw new Error('No debug session is running')
+  ws.send(JSON.stringify({ command: 'stdin', text }))
 }
 
 export async function evaluateExpression(expression) {

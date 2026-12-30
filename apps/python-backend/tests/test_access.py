@@ -35,3 +35,16 @@ def test_websockets_are_guarded(token, path):
                 ws.receive_text()
     with client.websocket_connect(f"{path}?token={token}", headers={"origin": "http://tauri.localhost"}):
         pass
+
+
+def test_session_token_is_hidden_in_uvicorn_logs(caplog):
+    """SEC-27: the WebSocket address carries the token, and the app keeps uvicorn's output in a log file."""
+    import logging
+
+    from app.core.access import install_log_redaction, redact
+
+    install_log_redaction()
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        logging.getLogger("uvicorn.error").info('%s - "WebSocket %s" [accepted]', "127.0.0.1:5", "/api/lsp/ws?token=abc123")
+    assert "abc123" not in caplog.text and "?token=***" in caplog.text
+    assert redact("/proxy/3000/x?a=1&key=zz") == "/proxy/3000/x?a=1&key=***"

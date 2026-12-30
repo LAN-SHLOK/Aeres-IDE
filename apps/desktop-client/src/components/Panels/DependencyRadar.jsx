@@ -390,7 +390,7 @@ function DepDetailPanel({ dep, onClose }) {
             navigator.clipboard.writeText(dep.updateCommand)
             const store = useStore.getState();
             store.appendOutputLog('success', 'Terminal update command copied to clipboard!');
-            store.setActiveSidebarTab('output');
+            store.showOutputPanel();
           }}
           className="w-full py-1 bg-slate-800 text-slate-300 text-[11px] font-bold rounded border border-slate-700 hover:bg-slate-700 transition-colors flex items-center justify-center gap-1"
         >

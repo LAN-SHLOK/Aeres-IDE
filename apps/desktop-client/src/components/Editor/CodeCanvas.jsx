@@ -11,9 +11,10 @@ import { emmetHTML, emmetCSS, emmetJSX } from 'emmet-monaco-es'
 import WelcomeScreen from './WelcomeScreen.jsx'
 import BatchModernizeView from './BatchModernizeView.jsx'
 import useTemporalLens from './TemporalLens.jsx'
-import { requestCloseTab, saveTab } from '../../utils/fileActions.js'
+import { requestCloseTab, saveTab, tabReadyToRun } from '../../utils/fileActions.js'
 import { debugCommand, startDebugging, stopDebugging } from '../../utils/dapClient.js'
 import { sameText } from '../../utils/paths.js'
+import { applyOutsideText } from '../../utils/editorSync.js'
 
 export default function CodeCanvas() {
   const tabs = useStore((s) => s.tabs)
@@ -65,12 +66,7 @@ export default function CodeCanvas() {
 
     applyingExternal.current = true
     try {
-      // Use pushEditOperations to preserve undo stack and cursor position
-      model.pushEditOperations(
-        [],
-        [{ range: model.getFullModelRange(), text: live.content }],
-        () => null
-      )
+      applyOutsideText(model, live.content)
     } finally {
       applyingExternal.current = false
     }
@@ -224,11 +220,13 @@ export default function CodeCanvas() {
     })
   }
 
+  // Through the store, which opens the chat: a request sent while the chat was closed
+  // used to go nowhere
+  const askChat = (kind, text = '') => useStore.getState().requestChat({ kind, text })
+
   const handleAddFileToChat = () => {
     if (!activeTab) return
-    document.dispatchEvent(new CustomEvent('aeres:add-to-chat', {
-      detail: { path: activeTab.path, name: activeTab.name }
-    }))
+    askChat('add', activeTab.name)
   }
 
   const handleReview = () => {
@@ -237,12 +235,11 @@ export default function CodeCanvas() {
     const prompt = sel.length < 200 
       ? `Review this file for bugs, quality issues, or refactoring: @${activeTab.name}`
       : `Review this specific code snippet for bugs, quality issues, or refactoring:\n\`\`\`${activeTab.language || 'javascript'}\n${sel}\n\`\`\``
-    document.dispatchEvent(new CustomEvent('aeres:send-agent-prompt', { detail: prompt }))
-    document.dispatchEvent(new CustomEvent('aeres:focus-chat'))
+    askChat('agent', prompt)
   }
 
   const handleOpenInlineChat = () => {
-    document.dispatchEvent(new CustomEvent('aeres:focus-chat'))
+    askChat('focus')
   }
 
   const handleExplain = () => {
@@ -251,7 +248,7 @@ export default function CodeCanvas() {
     const prompt = sel.length < 200 
       ? `Explain this file: @${activeTab.name}`
       : `Explain this specific code snippet:\n\`\`\`${activeTab.language || 'javascript'}\n${sel}\n\`\`\``
-    document.dispatchEvent(new CustomEvent('aeres:send-chat-prompt', { detail: prompt }))
+    askChat('chat', prompt)
   }
 
 
@@ -274,28 +271,35 @@ export default function CodeCanvas() {
     decorationIds.current = editor.deltaDecorations(decorationIds.current, decs)
   }, [breakpoints, editorLoaded, activeTab])
 
+  // Show a place that was asked for once (Go to Definition, search, a breakpoint). A plain tab
+  // switch has no jump, so the editor keeps where you were in that file (UI-27).
   useEffect(() => {
     const editor = editorRef.current
-    if (!editor || !activeTab?.line || !editorLoaded) return
-    
-    // Smooth scroll to the line with a retry mechanism for layout/model sync
+    const jump = activeTab?.jump
+    if (!editor || !jump || !editorLoaded) return
+    const tabId = activeTab.id
+
     let attempts = 0
+    let timer = null
     const tryScroll = () => {
       const model = editor.getModel()
-      if (model && model.getLineCount() >= activeTab.line) {
-        editor.revealLineInCenter(activeTab.line)
-        editor.setPosition({ lineNumber: activeTab.line, column: 1 })
-        useStore.setState({ cursorLine: activeTab.line, cursorColumn: 1 })
+      if (model && model.getLineCount() >= jump.line) {
+        const column = Math.min(jump.column || 1, model.getLineMaxColumn(jump.line))
+        editor.revealLineInCenter(jump.line)
+        editor.setPosition({ lineNumber: jump.line, column })
+        useStore.setState({ cursorLine: jump.line, cursorColumn: column })
         editor.focus()
+        // Done: switching back to this tab later must not jump again
+        const live = useStore.getState().tabs.find((t) => t.id === tabId)
+        if (live?.jump?.at === jump.at) useStore.getState().updateTab(tabId, { jump: undefined })
       } else if (attempts < 10) {
         attempts++
-        setTimeout(tryScroll, 50)
+        timer = setTimeout(tryScroll, 50)
       }
     }
-    
     tryScroll()
-    
-  }, [activeTab?.id, activeTab?.line, editorLoaded])
+    return () => clearTimeout(timer)
+  }, [activeTab?.id, activeTab?.jump?.at, editorLoaded])
 
   useEffect(() => {
     const editor = editorRef.current
@@ -379,24 +383,26 @@ export default function CodeCanvas() {
   const handleRunFile = useCallback(async () => {
     if (!activeTab || !window.electron) return
 
-    // Run what is on screen, not the last saved version
-    if (activeTab.isDirty && !(await saveTab(activeTab.id))) return
-    
+    // Run what is on screen, not the last saved version. Saving can give the tab a new path
+    // (a new file or the Editor Playground asks for a name), so run the tab as it is now (RUN-35).
+    const tab = await tabReadyToRun(activeTab.id)
+    if (!tab) return
+
     // Import runner utility dynamically to keep CodeCanvas light
     const { detectFileCommand, detectProjectCommand } = await import('../../utils/projectRunner.js')
     const store = useStore.getState()
     
-    let cmd = await detectFileCommand(activeTab.path, localContent)
+    let cmd = await detectFileCommand(tab.path, tab.content ?? localContent)
     
     // Special handling for JSX or if file detection failed but we are in a project
-    if (!cmd || activeTab.language === 'javascript' && activeTab.path.endsWith('.jsx')) {
+    if (!cmd || tab.language === 'javascript' && tab.path.endsWith('.jsx')) {
       const projectCmd = await detectProjectCommand(store.rootPath)
       if (projectCmd) {
         cmd = projectCmd
-      } else if (activeTab.path.endsWith('.jsx') || activeTab.path.endsWith('.tsx')) {
+      } else if (tab.path.endsWith('.jsx') || tab.path.endsWith('.tsx')) {
         const store = useStore.getState();
         store.appendOutputLog('error', 'JSX files cannot be run directly. Please open a project with a package.json to run this component.');
-        store.setActiveSidebarTab('output');
+        store.showOutputPanel();
         return
       }
     }
@@ -404,12 +410,12 @@ export default function CodeCanvas() {
     if (!cmd) return
     
     if (cmd === 'open-browser' || cmd === 'live-server') {
-      openLiveServer(activeTab.path, activeTab.name)
+      openLiveServer(tab.path, tab.name)
       return
     }
 
     // Every run gets its own terminal tab
-    openTerminal({ name: `Run: ${activeTab.name}`, command: cmd })
+    openTerminal({ name: `Run: ${tab.name}`, command: cmd })
   }, [activeTab, localContent])
 
   useEffect(() => {
@@ -1149,6 +1155,13 @@ export default function CodeCanvas() {
               editor.onDidDispose(() => {
                 editorDisposables.forEach(d => d.dispose())
                 if (autocompleteTimer) clearTimeout(autocompleteTimer)
+                // Closing the last tab removes the editor. Mark it as gone, so the next editor
+                // gets the Aeres theme, markers and the other set-up again (UI-30)
+                if (editorRef.current === editor) {
+                  editorRef.current = null
+                  setEditorInstance(null)
+                  setEditorLoaded(false)
+                }
               })
 
               // Disable both semantic and syntax validation from Monaco's built-in TypeScript worker.
@@ -1500,8 +1513,7 @@ export default function CodeCanvas() {
           <button onClick={() => { handleOpenInlineChat(); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
-            <span>Open Inline Chat</span>
-            <span className="text-[11px] opacity-65 font-mono">Ctrl+I</span>
+            <span>Open Chat</span>
           </button>
           
           <button onClick={() => { handleExplain(); setContextMenu({ visible: false }) }}
@@ -1629,7 +1641,7 @@ export default function CodeCanvas() {
             {/* Controls */}
             <div className="flex gap-3 justify-end mt-5">
               <button
-                onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(codeSnapData.code); const store = useStore.getState(); store.appendOutputLog('success', "Code copied to clipboard!"); store.setActiveSidebarTab('output'); }}
+                onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(codeSnapData.code); const store = useStore.getState(); store.showToast('Code copied to the clipboard'); }}
                 className="px-4 py-1.5 bg-aeres-violet text-black text-xs font-black rounded-full border-2 border-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] hover:scale-105 transition cursor-pointer"
               >
                 <div className="flex items-center gap-1.5 justify-center"><Clipboard size={14} /> Copy Code</div>

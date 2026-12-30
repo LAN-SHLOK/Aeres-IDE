@@ -22,13 +22,14 @@ await build({
     contents: `export { useStore } from './src/store.js'
       export * from './src/utils/fileActions.js'
       export { confirmUpload } from './src/utils/gitCommit.js'
+      export { startProjectWatcher } from './src/utils/projectWatcher.js'
       `,
     resolveDir: join(import.meta.dirname, '..'),
   },
   bundle: true, format: 'esm', platform: 'browser', outfile, logLevel: 'error',
   loader: { '.css': 'empty' }, define: { 'import.meta.env': '{}' },
 })
-const { useStore, saveTab, requestCloseTab, reloadChangedTabs, moveTabs, confirmUpload } = await import(pathToFileURL(outfile))
+const { useStore, saveTab, requestCloseTab, reloadChangedTabs, moveTabs, confirmUpload, startProjectWatcher } = await import(pathToFileURL(outfile))
 
 let files, answers, asked
 const FILE = 'C:/p/a.js'
@@ -130,4 +131,45 @@ test('nothing with secrets is uploaded when the user cancels', async () => {
   answers = [true, true]
   assert.equal(await confirmUpload('C:/p'), true)
   assert.equal(ignored, true)
+})
+
+test('auto-save never empties a file that has text, Ctrl+S still can (DATA-18)', async () => {
+  edit('')
+  assert.equal(await saveTab(tab().id, { auto: true }), false)
+  assert.equal(files[FILE], 'old')
+  assert.equal(tab().isDirty, true)
+  await saveTab(tab().id)
+  assert.equal(files[FILE], '')
+})
+
+test('open tabs follow the disk without the Explorer, once per burst of changes (DATA-20)', async () => {
+  let fire = null
+  let watched = null
+  const fs = { ...globalThis.electron.fs, watchProject: (p) => { watched = p }, onChanged: (cb) => { fire = cb; return () => { fire = null } } }
+  let reloads = 0
+  const stop = startProjectWatcher(fs, 'C:/p', async () => { reloads++; await reloadChangedTabs() }, 20)
+  assert.equal(watched, 'C:/p')
+  files[FILE] = 'from git pull'
+  fire(); fire(); fire()
+  await new Promise((r) => setTimeout(r, 60))
+  assert.equal(reloads, 1)
+  assert.equal(tab().content, 'from git pull')
+  stop()
+  assert.equal(fire, null)
+})
+
+test('RUN-35: Run on a new file or the Playground saves it first and uses the new path', async () => {
+  const { tabReadyToRun } = await import(pathToFileURL(outfile))
+  // A saved file with no edits is used as it is, without asking
+  assert.equal((await tabReadyToRun(tab().id)).path, FILE)
+  // The Editor Playground: not a real file yet
+  await store().openTab({ name: 'Playground.js', path: 'playground_1.js', language: 'javascript', content: 'console.log(1)\n' })
+  const playground = tab('playground_1.js')
+  const ready = await tabReadyToRun(playground.id)
+  assert.equal(ready.path, 'C:/p/new.js') // the name picked in the save dialog
+  assert.equal(files['C:/p/new.js'], 'console.log(1)\n')
+  // Cancelling the save dialog means nothing runs
+  globalThis.electron.fs.saveDialog = async () => null
+  await store().openTab({ name: 'Untitled-1', path: 'untitled-1', content: 'x', virtual: true })
+  assert.equal(await tabReadyToRun(tab('untitled-1').id), null)
 })

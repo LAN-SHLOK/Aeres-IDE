@@ -1,5 +1,6 @@
 import { COMMANDS, runCommand } from './commands.js'
 import { handleDebugKeys } from './utils/debugKeys.js'
+import { isReloadKey } from './utils/reloadKeys.js'
 
 const CHORD_TIME = 1500
 
@@ -25,6 +26,7 @@ export function handleGlobalKeys(e) {
   const name = keyName(e)
   const chord = started && Date.now() - started.time < CHORD_TIME ? `${started.keys} ${name}` : null
   started = null
+  if (isReloadKey(name)) e.preventDefault() // never reload the window; the key still reaches the editor or terminal
 
   // Programs in the terminal use keys such as Ctrl+P, Ctrl+W and Ctrl+K themselves
   const inTerminal = e.target?.closest?.('.xterm')

@@ -39,3 +39,46 @@ def test_a_file_that_is_no_database_is_reported(tmp_path):
     file = tmp_path / "x.db"
     file.write_text("this is only text, and long enough to be read as a header")
     assert client.post("/api/db/info", json={"path": str(file)}).status_code == 400
+
+
+def _timed_health_during(request, seconds=0.3):
+    """How long /api/health takes while `request` runs, both on one event loop like the real server."""
+    import asyncio
+    import time
+
+    import httpx
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+            start = time.monotonic()  # before the slow request runs: a blocked loop shows in the time
+            slow = asyncio.create_task(request(c))
+            await asyncio.sleep(seconds)
+            await c.get("/api/health")
+            took = time.monotonic() - start - seconds
+            return took, await slow
+    return asyncio.run(run())
+
+
+FOREVER = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c"
+
+
+def test_a_slow_query_is_stopped_and_does_not_freeze_the_backend(tmp_path, monkeypatch):
+    """FEAT-16"""
+    from app.api.endpoints import db_viewer
+    monkeypatch.setattr(db_viewer, "QUERY_SECONDS", 2)
+    file = tmp_path / "t.db"
+    sqlite3.connect(file).close()
+    took, r = _timed_health_during(lambda c: c.post("/api/db/query", json={"path": str(file), "table": FOREVER}))
+    assert took < 1
+    # 408 would make the app window resend the query on its own.
+    assert r.status_code == 400 and "stopped" in r.json()["detail"]
+
+
+def test_same_column_names_and_infinite_numbers(tmp_path):
+    """FEAT-19"""
+    file = tmp_path / "t.db"
+    sqlite3.connect(file).close()
+    r = client.post("/api/db/query", json={"path": str(file), "table": "SELECT 1 AS id, 2 AS id, 3 AS \"id (2)\", 1e999 AS big, -1e999 AS small"})
+    assert r.status_code == 200, r.text
+    assert r.json()["columns"] == ["id", "id (2)", "id (2) (2)", "big", "small"]
+    assert r.json()["rows"] == [{"id": 1, "id (2)": 2, "id (2) (2)": 3, "big": "Infinity", "small": "-Infinity"}]

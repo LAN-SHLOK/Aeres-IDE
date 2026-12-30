@@ -9,6 +9,12 @@ import { baseName, isAbsolutePath, isDatabaseFile, pathKey, samePath, sameText }
 
 const getTab = (id) => useStore.getState().tabs.find((t) => t.id === id)
 
+/** The reason of a failure. The app's file commands fail with a plain string, which has no .message (UI-34). */
+export function errorText(err) {
+  if (typeof err === 'string') return err || 'unknown error'
+  return err?.message || (err ? String(err) : '') || 'unknown error'
+}
+
 /** Show an error where the user can see it: the Output tab of the bottom panel. */
 export function reportError(message) {
   const store = useStore.getState()
@@ -60,6 +66,9 @@ async function doSave(id, { auto, as, transform }) {
 
   if (as || !isDiskTab(tab)) return auto ? false : saveAs(tab)
   if (auto && tab.conflict) return false
+  // Auto-save never empties a file that has text: that is almost always an accident (DATA-18).
+  // The tab stays marked as changed, and Ctrl+S still saves it.
+  if (auto && content === '' && tab.savedContent) return false
 
   if (tab.savedContent !== undefined) {
     let disk = null
@@ -99,6 +108,19 @@ function flagConflict(tab) {
 }
 
 const queues = new Map()
+
+/**
+ * RUN-35: get a tab ready to run or debug. Saves it when it has edits or is not a file yet
+ * (a new file, the Editor Playground), which may ask for a name and give it a new path.
+ * Returns the tab as it is after saving, or null when it was not saved.
+ */
+export async function tabReadyToRun(id) {
+  const tab = getTab(id)
+  if (!tab) return null
+  if ((tab.isDirty || !isDiskTab(tab)) && !(await saveTab(id))) return null
+  const saved = getTab(id)
+  return isDiskTab(saved) ? saved : null
+}
 
 /**
  * Save one tab. Returns true when nothing is left unsaved, false when it was not saved.

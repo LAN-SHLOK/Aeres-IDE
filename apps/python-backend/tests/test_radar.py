@@ -150,3 +150,10 @@ async def test_release_notes_say_what_is_wrong(monkeypatch):
         notes = await fetch_release_notes(client, "https://github.com/o/pkg", "1.0.0", "2.0.0", "pkg")
         assert notes["breakingChanges"][0].startswith("New major version") and "BREAKING: x was removed" in notes["breakingChanges"]
         assert "60" in (await fetch_release_notes(client, "https://github.com/o/pkg", "1", "2", "pkg"))["error"]
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-8-sig"])
+def test_requirements_saved_by_powershell(tmp_path, encoding):
+    """FEAT-17: `pip freeze > requirements.txt` in Windows PowerShell 5 writes UTF-16."""
+    (tmp_path / "requirements.txt").write_bytes("requests==2.31.0\r\nflask==3.0.0\r\n".encode(encoding))
+    assert [r.name for r in read_requirements(str(tmp_path / "requirements.txt"))] == ["requests", "flask"]

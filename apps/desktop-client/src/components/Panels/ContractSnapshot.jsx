@@ -172,7 +172,7 @@ Ensure the test file compiles immediately with no placeholders.`
       console.error('[ContractSnapshot] Generate failed:', err)
       const store = useStore.getState();
       store.appendOutputLog('error', `Failed to generate snapshot test: ${err.message}`);
-      store.setActiveSidebarTab('output');
+      store.showOutputPanel();
     } finally {
       setGenerating(null)
     }

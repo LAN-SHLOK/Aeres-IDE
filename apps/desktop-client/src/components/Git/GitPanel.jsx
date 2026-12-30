@@ -9,6 +9,8 @@ import { detectLanguage } from '../../utils/langDetect.js'
 import { baseName } from '../../utils/paths.js'
 import { deletePath } from '../../utils/fileActions.js'
 import { confirmUpload } from '../../utils/gitCommit.js'
+import { runRemote } from '../../utils/gitRemote.js'
+import { createPromptRegistry } from '../../utils/promptRegistry.js'
 
 const DONE = { push: 'Pushed to the remote repository', pull: 'Pulled the newest changes', fetch: 'Fetched. Pull to get the new commits into your files.' }
 
@@ -31,6 +33,9 @@ export default function GitPanel() {
   const [newBranchName, setNewBranchName] = useState('')
   const [creatingBranch, setCreatingBranch] = useState(false)
   const [authPrompt, setAuthPrompt] = useState(null)
+  // Questions still open when the panel closes are cancelled, so their action can finish (GIT-13)
+  const [prompts] = useState(createPromptRegistry)
+  useEffect(() => () => prompts.cancelAll(), [prompts])
   
   const [gitAuth, setGitAuthInternal] = useState(() => {
     try {
@@ -130,7 +135,7 @@ export default function GitPanel() {
       if (!commitRes?.success) {
         const errorMsg = commitRes?.error || ''
         if (errorMsg.includes('Author identity unknown') || errorMsg.includes('tell me who you are')) {
-          const identity = await new Promise((resolve) => setIdentityPrompt({ resolve }))
+          const identity = await prompts.ask((resolve) => setIdentityPrompt({ resolve }))
           if (identity) {
             store.setGitTask('Configuring Git Identity...')
             await window.electron.git.setConfig(rootPath, identity.name, identity.email)
@@ -169,7 +174,7 @@ export default function GitPanel() {
           errorMsg.includes('Permission') ||
           errorMsg.includes('denied')
         ) {
-          const newAuth = await new Promise((resolve) => setAuthPrompt({ action: 'push', resolve }))
+          const newAuth = await prompts.ask((resolve) => setAuthPrompt({ action: 'push', resolve }))
           if (newAuth) {
             setGitAuth(newAuth)
             pushRes = await window.electron.git.push(rootPath, false, newAuth)
@@ -293,7 +298,7 @@ export default function GitPanel() {
       if (!res?.success) {
         const errorMsg = res?.error || ''
         if (errorMsg.includes('Author identity unknown') || errorMsg.includes('tell me who you are')) {
-          const identity = await new Promise((resolve) => setIdentityPrompt({ resolve }))
+          const identity = await prompts.ask((resolve) => setIdentityPrompt({ resolve }))
           if (identity) {
             const store = useStore.getState()
             store.setGitTask('Configuring Git Identity...')
@@ -334,14 +339,7 @@ export default function GitPanel() {
     setLoading((l) => ({ ...l, [action]: true }))
     setError(null)
     try {
-      let res
-      if (action === 'push') {
-        res = await e.git.push(rootPath, false, gitAuth)
-      } else if (action === 'pull') {
-        res = await e.git.pull(rootPath, gitAuth)
-      } else {
-        res = await e.git[action](rootPath)
-      }
+      let res = await runRemote(e.git, action, rootPath, gitAuth)
 
       if (!res?.success) {
         let errorMsg = res?.error || ''
@@ -352,7 +350,7 @@ export default function GitPanel() {
         }
         
         if (errorMsg === 'NO_REMOTE' && action === 'push') {
-          const remoteUrl = await new Promise((resolve) => setRemotePrompt({ resolve }))
+          const remoteUrl = await prompts.ask((resolve) => setRemotePrompt({ resolve }))
           if (remoteUrl) {
             store.setGitTask('Adding remote...')
             const addRes = await e.git.addRemote(rootPath, remoteUrl)
@@ -387,21 +385,12 @@ export default function GitPanel() {
           errorMsg.includes('Permission') ||
           errorMsg.includes('denied')
         ) {
-          const newAuth = await new Promise((resolve) => setAuthPrompt({ action, resolve }))
+          const newAuth = await prompts.ask((resolve) => setAuthPrompt({ action, resolve }))
           if (newAuth) {
             setGitAuth(newAuth)
             
             store.setGitTask(`Retrying ${action}...`)
-              let retryRes
-              if (action === 'push') {
-                retryRes = await e.git.push(rootPath, false, newAuth)
-              } else if (action === 'pull') {
-                retryRes = await e.git.pull(rootPath, newAuth)
-              } else if (action === 'fetch') {
-                retryRes = await e.git.fetch(rootPath, newAuth)
-              } else {
-                retryRes = await e.git[action](rootPath)
-              }
+              const retryRes = await runRemote(e.git, action, rootPath, newAuth)
 
               if (!retryRes?.success) {
                 setError(retryRes.error || `${action} failed on retry`)
@@ -430,7 +419,7 @@ export default function GitPanel() {
       setLoading((l) => ({ ...l, [action]: false }))
       store.setGitTask(null)
     }
-  }, [rootPath, setGitStatus, gitAuth, gitStatus.branch])
+  }, [rootPath, setGitStatus, gitAuth, gitStatus.branch, prompts])
 
   // Push, pull and fetch from the command palette
   const gitRequest = useStore((s) => s.gitRequest)

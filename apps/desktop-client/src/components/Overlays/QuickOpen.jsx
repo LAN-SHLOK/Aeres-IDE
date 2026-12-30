@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../../store.js'
 import { detectLanguage } from '../../utils/langDetect.js'
+import { errorText, reportError } from '../../utils/fileActions.js'
 import { getFileIcon } from '../../utils/getFileIcon.jsx'
 
 function flattenTree(nodes, prefix = '') {
@@ -67,7 +68,7 @@ export default function QuickOpen({ onClose }) {
         const lang = detectLanguage(file.name)
         openTab({ path: file.path, name: file.name, language: lang, content })
       } catch (err) {
-        console.error('[QuickOpen] read error:', err)
+        reportError(`${file.name} cannot be opened in the editor: ${errorText(err)}`) // UI-33
       }
     },
     [onClose, openTab]

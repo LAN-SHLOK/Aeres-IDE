@@ -17,6 +17,21 @@ router = APIRouter()
 CONNECT_TIMEOUT = 15  # seconds; Python can start slowly on the first run
 
 
+def choose_python(chosen: str) -> str:
+    """The Python of the environment picked in the status bar, else the one on PATH.
+    Only a real Python program is accepted, never any file the request names."""
+    if chosen and os.path.isfile(chosen) and os.path.basename(chosen).lower().startswith("python"):
+        return chosen
+    # Look it up on PATH: Windows would otherwise prefer a python.exe next to this program
+    return shutil.which("python") or "python"
+
+
+def program_env() -> dict:
+    """The program writes UTF-8: through a pipe Windows Python would use the old code page
+    and crash on the first character outside it (print("héllo ✓"))."""
+    return {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -46,7 +61,7 @@ class DAPProxy:
         await self.close()
         await self._send({"type": "event", "event": "terminated"})
 
-    async def launch(self, file_path: str):
+    async def launch(self, file_path: str, python: str = ""):
         if self.proc:
             return
         if not file_path.lower().endswith(".py") or not os.path.isfile(file_path):
@@ -55,13 +70,14 @@ class DAPProxy:
 
         port = _free_port()
         # A list of arguments, never a shell string: a file name must not be able to run commands
-        # Look it up on PATH: Windows would otherwise prefer a python.exe next to this program
-        cmd = [shutil.which("python") or "python", "-u", "-Xfrozen_modules=off", "-m", "debugpy",
+        cmd = [choose_python(python), "-u", "-Xfrozen_modules=off", "-m", "debugpy",
                "--listen", f"127.0.0.1:{port}", "--wait-for-client", file_path]
         try:
             self.proc = subprocess.Popen(
                 cmd, cwd=os.path.dirname(file_path) or None,
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                # A pipe, not nothing: input() reads what the user types in the Debug panel
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=program_env(),
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
         except OSError as e:
@@ -77,7 +93,7 @@ class DAPProxy:
                 break
             except OSError:
                 if self.proc.poll() is not None or self.loop.time() > deadline:
-                    await self._fail("The debugger did not start. If debugpy is missing, run: pip install debugpy\n")
+                    await self._fail(f"The debugger did not start. If debugpy is missing, run: \"{cmd[0]}\" -m pip install debugpy\n")
                     return
                 await asyncio.sleep(0.2)
         self.read_task = asyncio.create_task(self._read_loop())
@@ -100,6 +116,16 @@ class DAPProxy:
                 await self._send(message)
         except (asyncio.IncompleteReadError, ConnectionError, OSError, ValueError, IndexError):
             await self._send({"type": "event", "event": "terminated"})
+
+    def send_input(self, text: str):
+        """A line typed by the user, for the program's input()."""
+        if not self.proc or self.proc.poll() is not None or not self.proc.stdin:
+            return
+        try:
+            self.proc.stdin.write(text.encode("utf-8") + b"\n")
+            self.proc.stdin.flush()
+        except OSError:
+            pass  # the program has ended
 
     async def send_to_dap(self, text: str):
         if not self.writer:
@@ -130,7 +156,9 @@ async def dap_websocket_endpoint(websocket: WebSocket):
             data = await websocket.receive_text()
             msg = json.loads(data)
             if msg.get("command") == "launch" and "file_path" in msg:
-                await proxy.launch(str(msg["file_path"]))
+                await proxy.launch(str(msg["file_path"]), str(msg.get("python") or ""))
+            elif msg.get("command") == "stdin":
+                proxy.send_input(str(msg.get("text", "")))
             else:
                 await proxy.send_to_dap(data)
     except WebSocketDisconnect:
