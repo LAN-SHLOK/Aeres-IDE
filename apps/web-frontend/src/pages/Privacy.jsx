@@ -37,7 +37,7 @@ export default function Privacy() {
             
             <h2 className="text-2xl mt-12 mb-6">4. Local Storage</h2>
             <p>
-              All IDE configurations, API keys, and workspace metadata are stored locally on your disk (e.g., in `.aeres/` folders or OS-level `AppData`). You maintain full control over these files and can delete them at any time.
+              Settings, the code index and workspace data are stored on your disk, in the .aeres folder of a project and in AppData. API keys, the Git token and your login are kept in the Windows Credential Manager. Uninstalling with Delete the application data removes all of them.
             </p>
           </div>
         </motion.div>

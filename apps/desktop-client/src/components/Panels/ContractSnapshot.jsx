@@ -9,13 +9,13 @@ import { getTestFileName, getTestFrameworkName, detectTestCommand } from '../../
 // Language quality badge config
 function QualityBadge({ callCount }) {
   if (callCount === 0) return (
-    <span className="text-[11px] font-bold tracking-wider bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded leading-none border border-slate-700/50">STATIC</span>
+    <span className="text-[12px] font-bold bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded leading-none border border-slate-700/50">STATIC</span>
   )
   if (callCount < 5) return (
-    <span className="text-[11px] font-bold bg-amber-900/40 text-amber-400 border border-amber-700/40 px-1.5 py-0.5 rounded leading-none">LOW ({callCount})</span>
+    <span className="text-[12px] font-bold bg-amber-900/40 text-amber-400 border border-amber-700/40 px-1.5 py-0.5 rounded leading-none">LOW ({callCount})</span>
   )
   return (
-    <span className="text-[11px] font-bold bg-emerald-900/40 text-emerald-400 border border-emerald-700/40 px-1.5 py-0.5 rounded leading-none">HIGH ({callCount})</span>
+    <span className="text-[12px] font-bold bg-emerald-900/40 text-emerald-400 border border-emerald-700/40 px-1.5 py-0.5 rounded leading-none">HIGH ({callCount})</span>
   )
 }
 
@@ -224,9 +224,9 @@ Ensure the test file compiles immediately with no placeholders.`
       {/* Header */}
       <div className="p-3 border-b border-aeres-border flex justify-between items-center bg-aeres-surface/30">
         <div className="flex items-center gap-2">
-          <h3 className="text-xs font-bold text-white uppercase tracking-wider">Contract Snapshots</h3>
+          <h3 className="text-xs font-bold text-white ">Contract Snapshots</h3>
           {summary.some(s => s.callCount > 0) && (
-            <span className="text-[11px] bg-aeres-violet/30 text-aeres-violet px-1.5 py-0.5 rounded-full font-bold">
+            <span className="text-[12px] bg-aeres-violet/30 text-aeres-violet px-1.5 py-0.5 rounded-full font-bold">
               {summary.reduce((acc, s) => acc + s.callCount, 0)} TOTAL CALLS
             </span>
           )}
@@ -234,7 +234,7 @@ Ensure the test file compiles immediately with no placeholders.`
         <div className="flex items-center gap-1.5">
           {/* Framework badge */}
           {framework && (
-            <span className="text-[11px] bg-aeres-surface text-aeres-violet border border-aeres-violet/30 px-1.5 py-0.5 rounded font-mono">
+            <span className="text-[12px] bg-aeres-surface text-aeres-violet border border-aeres-violet/30 px-1.5 py-0.5 rounded font-mono">
               {framework}
             </span>
           )}
@@ -242,7 +242,7 @@ Ensure the test file compiles immediately with no placeholders.`
             <button
               onClick={handleRecord}
               title="Run this file and record the calls of its functions"
-              className="text-[11px] font-bold px-2 py-0.5 rounded border border-emerald-700/40 text-emerald-400 hover:bg-emerald-900/40"
+              className="text-[12px] font-bold px-2 py-0.5 rounded border border-emerald-700/40 text-emerald-400 hover:bg-emerald-900/40"
             >
               Record a run
             </button>
@@ -273,7 +273,7 @@ Ensure the test file compiles immediately with no placeholders.`
         {loading && summary.length === 0 ? (
           <div className="p-12 flex flex-col items-center justify-center space-y-3">
              <div className="w-8 h-8 rounded-full border-2 border-aeres-violet border-t-transparent animate-spin" />
-             <span className="text-[11px] text-aeres-muted animate-pulse uppercase font-bold tracking-widest">Watching runtime artifacts...</span>
+             <span className="text-[12px] text-aeres-muted animate-pulse font-bold ">Watching runtime artifacts...</span>
           </div>
         ) : summary.length === 0 ? (
           <div className="p-8 text-center text-aeres-muted text-xs">
@@ -288,12 +288,12 @@ Ensure the test file compiles immediately with no placeholders.`
                   <div className="flex justify-between items-start mb-2">
                     <div className="flex flex-col gap-1 min-w-0">
                       <span className="text-xs font-mono text-white truncate max-w-[160px]" title={s.function}>{s.function}</span>
-                      <span className="text-[11px] text-aeres-muted/70 truncate" title={testFileName}>→ {testFileName}</span>
+                      <span className="text-[12px] text-aeres-muted/70 truncate" title={testFileName}>→ {testFileName}</span>
                     </div>
                     <div className="flex flex-col items-end gap-1 shrink-0 ml-2">
                       <QualityBadge callCount={s.callCount} />
                       {s.edgeCases > 0 && (
-                        <span className={`text-[11px] px-1.5 py-0.5 rounded leading-none ${s.callCount === 0 ? 'bg-slate-800/50 text-slate-500' : 'bg-aeres-amber/20 text-aeres-amber'}`}>
+                        <span className={`text-[12px] px-1.5 py-0.5 rounded leading-none ${s.callCount === 0 ? 'bg-slate-800/50 text-slate-500' : 'bg-aeres-amber/20 text-aeres-amber'}`}>
                           {s.callCount === 0 ? `${s.edgeCases} params` : `${s.edgeCases} edges`}
                         </span>
                       )}
@@ -305,7 +305,7 @@ Ensure the test file compiles immediately with no placeholders.`
                     <button
                       onClick={() => handleGenerate(s.function)}
                       disabled={generating === s.function}
-                      className="flex-1 py-1.5 text-[11px] font-bold uppercase tracking-wider bg-aeres-border hover:bg-aeres-violet text-white transition-colors rounded shadow-sm disabled:opacity-50"
+                      className="flex-1 py-1.5 text-[12px] font-bold bg-aeres-border hover:bg-aeres-violet text-white transition-colors rounded shadow-sm disabled:opacity-50"
                     >
                       {generating === s.function ? '⏳ Generating...' : '⚡ Generate Test'}
                     </button>
@@ -313,7 +313,7 @@ Ensure the test file compiles immediately with no placeholders.`
                       onClick={() => handleRunTest(s.function)}
                       disabled={runningTest === s.function}
                       title={`Run ${testFileName} in terminal`}
-                      className="px-2.5 py-1.5 text-[11px] font-bold bg-emerald-900/30 hover:bg-emerald-700 text-emerald-400 hover:text-white border border-emerald-800/40 transition-colors rounded shadow-sm disabled:opacity-50"
+                      className="px-2.5 py-1.5 text-[12px] font-bold bg-emerald-900/30 hover:bg-emerald-700 text-emerald-400 hover:text-white border border-emerald-800/40 transition-colors rounded shadow-sm disabled:opacity-50"
                     >
                       {runningTest === s.function ? '⏳' : '▶'}
                     </button>
@@ -327,7 +327,7 @@ Ensure the test file compiles immediately with no placeholders.`
 
       {/* Footer */}
       <div className="p-3 bg-aeres-violet/5 border-t border-aeres-violet/20">
-        <p className="text-[11px] text-aeres-violet/80 leading-relaxed italic">
+        <p className="text-[12px] text-aeres-violet/80 leading-relaxed italic">
           Python: press "Record a run", then make tests from the real calls. Without a recording, the AI writes the test from your code: check it before you trust it.
         </p>
       </div>

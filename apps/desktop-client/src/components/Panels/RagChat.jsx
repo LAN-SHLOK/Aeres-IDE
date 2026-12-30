@@ -1,16 +1,65 @@
 import { useCallback, useRef, useState, useEffect } from 'react'
 import { useStore } from '../../store.js'
-import { Map, Rocket, Book, Globe, Settings, AlertTriangle, Palette, FlaskConical, Zap, Hammer, MessageSquare, User, Sparkles } from 'lucide-react'
+import { Map, Rocket, Book, Globe, Settings, AlertTriangle, Palette, FlaskConical, Zap, Hammer, User, Sparkles } from 'lucide-react'
 import WorkflowDiagram from './WorkflowDiagram.jsx'
 import { renderMarkdown } from '../../utils/markdown.js'
+import { setting } from '../../utils/settingsDefaults.js'
+import { useReducedMotion } from '../../utils/motion.js'
 import { performAgentAction, undoAgentChanges } from '../../utils/agentActions.js'
 
 function MarkdownContent({ content }) {
+  // Copy buttons of code blocks (the HTML comes from the safe renderer, so one click handler)
+  const onClick = (e) => {
+    const button = e.target.closest?.('[data-copy-code]')
+    if (!button) return
+    const code = button.parentElement?.querySelector('code')?.innerText || ''
+    navigator.clipboard?.writeText(code).then(() => {
+      button.textContent = 'Copied'
+      setTimeout(() => { button.textContent = 'Copy' }, 1500)
+    }).catch(() => {})
+  }
   return (
-    <div 
-      className="max-w-none overflow-x-hidden break-words" 
-      dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }} 
+    <div
+      className="aeres-md max-w-none overflow-x-hidden break-words"
+      onClick={onClick}
+      dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }}
     />
+  )
+}
+
+// How long a whole answer may take to write out, in seconds, per Typewriter speed
+const TYPE_SECONDS = { slow: 14, normal: 7, fast: 3 }
+const TYPE_MIN_STEP = { slow: 2, normal: 4, fast: 10 }
+
+/** Writes a new answer out a few words at a time. "Show all" or a click shows it at once. */
+function TypewriterMarkdown({ content, speed, onDone, onProgress }) {
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    const tick = 24
+    const step = Math.max(TYPE_MIN_STEP[speed] || 4, Math.ceil(content.length / (((TYPE_SECONDS[speed] || 7) * 1000) / tick)))
+    const id = setInterval(() => {
+      setShown((n) => {
+        if (n >= content.length) { clearInterval(id); return n }
+        let next = Math.min(content.length, n + step)
+        while (next < content.length && !/\s/.test(content[next])) next++ // never cut a word in half
+        return next
+      })
+    }, tick)
+    return () => clearInterval(id)
+  }, [content, speed])
+  const done = shown >= content.length
+  useEffect(() => { if (done) onDone?.(); else onProgress?.() }, [shown, done]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div aria-busy={!done}>
+      <div onClick={() => setShown(content.length)}>
+        <MarkdownContent content={done ? content : content.slice(0, shown)} />
+      </div>
+      {!done && (
+        <button type="button" onClick={() => setShown(content.length)} className="mt-1 text-[12px] font-semibold text-aeres-accent underline underline-offset-2">
+          Show all
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -43,6 +92,8 @@ const TOOL_LABELS = {
   edit_file: 'Editing',
   search_code: 'Searching',
   list_directory: 'Listing',
+  outline: 'Outlining',
+  update_plan: 'Updating plan',
   run_command: 'Checking',
   run_in_terminal: 'Running in Terminal',
   debug_file: 'Debugging',
@@ -66,10 +117,9 @@ function AgentStep({ step, live, running }) {
   if (step.type === 'thinking') {
     // Only the newest step of a running task is still happening; older ones are history
     return (
-      <div className={`flex items-center gap-2 text-[11px] text-slate-400 py-1.5 px-2 bg-slate-950/20 rounded-xl border border-slate-800/40 my-1 ${live ? 'animate-pulse' : 'opacity-70'}`}>
-        <div className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-[#7C3AED] animate-ping' : 'bg-slate-600'}`} />
-        <span className={`font-extrabold uppercase tracking-widest text-[10px] ${live ? 'text-[#7C3AED]' : 'text-slate-500'}`}>{live ? 'Thinking' : 'Step'}</span>
-        <span className="italic truncate">{live ? step.content : step.content.replace(/\.\.\.$|…$/, '')}</span>
+      <div className="flex items-center gap-2 text-[12px] text-aeres-muted py-1 px-2 my-1">
+        <span className={`font-semibold ${live ? 'text-aeres-accent' : 'text-aeres-muted'}`}>{live ? 'Thinking' : 'Step'}</span>
+        <span className="truncate text-aeres-text">{live ? step.content : step.content.replace(/\.\.\.$|…$/, '')}</span>
       </div>
     )
   }
@@ -82,17 +132,17 @@ function AgentStep({ step, live, running }) {
     
     return (
       <div className="py-1">
-        <button onClick={() => setExpanded(!expanded)} className="flex items-center gap-2 text-[11px] w-full text-left hover:bg-slate-900/50 rounded-xl px-2.5 py-1.5 transition border border-slate-800/40 bg-slate-950/20">
-          <span className="text-[#7C3AED] shrink-0 p-0.5 bg-black/10 rounded">{icon}</span>
-          <span className="text-slate-300 font-extrabold uppercase tracking-tight text-[10px]">{label}</span>
-          {fileName && <span className="text-amber-400 font-mono text-[10px] truncate max-w-[100px] bg-amber-500/10 px-1 py-0.5 rounded border border-amber-500/20">{fileName}</span>}
-          {query && <span className="text-slate-500 truncate max-w-[80px] font-mono text-[10px] bg-slate-900/60 px-1.5 py-0.5 rounded">{query}</span>}
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="flex items-center gap-2 text-[12px] w-full text-left hover:bg-aeres-raised rounded-lg px-2 py-1.5 transition-colors">
+          <span className="text-aeres-accent shrink-0" aria-hidden="true">{icon}</span>
+          <span className="text-aeres-text font-semibold">{label}</span>
+          {fileName && <span className="text-aeres-text font-mono text-[12px] truncate max-w-[120px]">{fileName}</span>}
+          {query && <span className="text-aeres-muted truncate max-w-[100px] font-mono text-[12px]">{query}</span>}
           {step.status === 'done' ? (
-            <span className="ml-auto text-emerald-400 bg-emerald-950/40 p-0.5 rounded-full border border-emerald-500/30"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4.5"><polyline points="20 6 9 17 4 12"/></svg></span>
+            <span className="ml-auto flex items-center gap-1 text-[12px] text-emerald-400"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Done</span>
           ) : running ? (
-            <div className="ml-auto w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+            <span className="ml-auto text-[12px] text-aeres-muted">Running</span>
           ) : (
-            <span className="ml-auto text-[10px] text-slate-500" title="The task ended before this step finished">stopped</span>
+            <span className="ml-auto text-[12px] text-aeres-muted" title="The task ended before this step finished">Stopped</span>
           )}
         </button>
       </div>
@@ -102,14 +152,14 @@ function AgentStep({ step, live, running }) {
   if (step.type === 'tool_result') {
     return (
       <div className="ml-6 mb-1.5">
-        <button onClick={() => setExpanded(!expanded)} className="text-[11px] text-[#7C3AED] hover:underline flex items-center gap-1 transition font-bold uppercase tracking-wider">
+        <button onClick={() => setExpanded(!expanded)} className="text-[12px] text-aeres-accent hover:underline flex items-center gap-1 transition font-bold ">
           <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" className={`transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`}>
             <polyline points="9 18 15 12 9 6"/>
           </svg>
           {expanded ? 'Hide tool output' : 'Show tool output'}
         </button>
         {expanded && (
-          <pre className="text-[11px] text-slate-400 bg-slate-950 border border-black rounded-lg p-2.5 mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono shadow-[2px_2px_0px_#000]">
+          <pre className="text-[12px] text-aeres-muted bg-aeres-bg border border-aeres-border rounded-lg p-2.5 mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono ">
             {step.result}
           </pre>
         )}
@@ -123,7 +173,7 @@ function AgentStep({ step, live, running }) {
   if (step.type === 'artifact_created') {
     const isPlan = step.artifact_type === 'plan'
     return (
-      <div className={`my-1.5 rounded-xl px-3 py-2.5 text-xs border-2 border-black flex items-center gap-2.5 shadow-[2px_2px_0px_#000] hover:scale-102 transition ${isPlan ? 'bg-indigo-950/20 border-black text-indigo-300' : 'bg-emerald-950/20 border-black text-emerald-300'}`}>
+      <div className={`my-1.5 rounded-xl px-3 py-2.5 text-xs border border-aeres-border flex items-center gap-2.5 hover:scale-102 transition ${isPlan ? 'bg-indigo-950/20 border-aeres-border text-indigo-300' : 'bg-emerald-950/20 border-aeres-border text-emerald-300'}`}>
         <span className="shrink-0 p-1.5 bg-black/25 rounded-lg text-white">
           {isPlan ? (
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
@@ -132,8 +182,8 @@ function AgentStep({ step, live, running }) {
           )}
         </span>
         <div className="min-w-0">
-          <span className="font-extrabold uppercase tracking-wider text-[10px] flex items-center gap-1.5">{isPlan ? <><Map size={10} /> Plan Generated</> : <><Rocket size={10} /> Walkthrough Saved</>}</span>
-          <span className="text-slate-300 text-[11px] truncate block font-medium mt-0.5">{step.title}</span>
+          <span className="font-semibold text-[11px] flex items-center gap-1.5">{isPlan ? <><Map size={10} /> Plan Generated</> : <><Rocket size={10} /> Walkthrough Saved</>}</span>
+          <span className="text-aeres-text text-[12px] truncate block font-medium mt-0.5">{step.title}</span>
         </div>
       </div>
     )
@@ -142,11 +192,11 @@ function AgentStep({ step, live, running }) {
   // Context saved
   if (step.type === 'context_saved') {
     return (
-      <div className="my-1.5 rounded-xl px-3 py-2.5 text-xs border-2 border-black bg-violet-950/20 border-black text-violet-300 flex items-center gap-2.5 shadow-[2px_2px_0px_#000]">
+      <div className="my-1.5 rounded-xl px-3 py-2.5 text-xs border border-aeres-border bg-violet-950/20 border-aeres-border text-violet-300 flex items-center gap-2.5 ">
         <span className="p-1.5 bg-black/25 rounded-lg"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></span>
         <div>
-          <span className="font-extrabold uppercase tracking-wider text-[10px] flex items-center gap-1.5"><Book size={10} /> Memory Context Saved</span>
-          <span className="text-slate-300 text-[11px] block mt-0.5 font-medium">{step.topic}</span>
+          <span className="font-semibold text-[11px] flex items-center gap-1.5"><Book size={10} /> Memory Context Saved</span>
+          <span className="text-aeres-text text-[12px] block mt-0.5 font-medium">{step.topic}</span>
         </div>
       </div>
     )
@@ -157,12 +207,12 @@ function AgentStep({ step, live, running }) {
     const url = step.args?.url || step.url || ''
     const reason = step.args?.reason || step.reason || ''
     return (
-      <div className="my-1.5 rounded-xl px-3 py-2.5 text-xs border-2 border-black bg-cyan-950/20 border-black text-cyan-300 flex items-center gap-2.5 shadow-[2px_2px_0px_#000]">
+      <div className="my-1.5 rounded-xl px-3 py-2.5 text-xs border border-aeres-border bg-cyan-950/20 border-aeres-border text-cyan-300 flex items-center gap-2.5 ">
         <span className="p-1.5 bg-black/25 rounded-lg"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
         <div className="min-w-0 flex-1">
-          <span className="font-extrabold uppercase tracking-wider text-[10px] flex items-center gap-1.5"><Globe size={10} /> Browser Session</span>
-          <span className="text-cyan-400 font-mono text-[11px] truncate block mt-0.5">{url}</span>
-          {reason && <span className="text-slate-400 text-[11px] block italic mt-0.5">{reason}</span>}
+          <span className="font-semibold text-[11px] flex items-center gap-1.5"><Globe size={10} /> Browser Session</span>
+          <span className="text-cyan-400 font-mono text-[12px] truncate block mt-0.5">{url}</span>
+          {reason && <span className="text-aeres-muted text-[12px] block italic mt-0.5">{reason}</span>}
         </div>
       </div>
     )
@@ -170,7 +220,7 @@ function AgentStep({ step, live, running }) {
   
   if (step.type === 'message') {
     return (
-      <div className="mt-2.5 rounded-2xl bg-slate-950/50 border-2 border-black px-3.5 py-3 text-xs text-slate-200 leading-relaxed shadow-[2px_2px_0px_#000]">
+      <div className="mt-2.5 rounded-2xl bg-aeres-bg border border-aeres-border px-3.5 py-3 text-xs text-aeres-text leading-relaxed ">
         <MarkdownContent content={step.content} />
       </div>
     )
@@ -178,11 +228,11 @@ function AgentStep({ step, live, running }) {
   
   if (step.type === 'error') {
     return (
-      <div className="mt-1.5 rounded-2xl bg-red-950/40 border-2 border-red-500/40 px-3.5 py-3 text-xs text-red-300 flex items-start gap-2.5 shadow-[3px_3px_0px_rgba(239,68,68,0.15)]">
+      <div className="mt-1.5 rounded-2xl bg-red-950/40 border-2 border-red-500/40 px-3.5 py-3 text-xs text-red-300 flex items-start gap-2.5 ">
         <span className="p-1 bg-red-500/20 text-red-400 rounded-lg"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="shrink-0"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>
         <div className="flex-1 min-w-0">
-          <span className="font-extrabold uppercase tracking-wider text-[10px] block text-red-400 mb-0.5">Execution Interrupted</span>
-          <p className="text-slate-300 leading-relaxed">{step.content}</p>
+          <span className="font-semibold text-[11px] block text-red-400 mb-0.5">Execution Interrupted</span>
+          <p className="text-aeres-text leading-relaxed">{step.content}</p>
         </div>
       </div>
     )
@@ -215,56 +265,56 @@ function ConfirmDialog({ confirm, busy, onAccept, onReject }) {
   const fileName = (confirm.args?.file_path || '').split(/[/\\]/).pop()
   
   return (
-    <div className="mx-1 my-2 rounded-2xl border-2 border-black bg-aeres-surface overflow-hidden shadow-[2px_2px_0px_#000] animate-bounce-subtle">
-      <div className="flex items-center justify-between px-3 py-2 bg-amber-500 text-black border-b-2 border-black font-extrabold uppercase tracking-wider text-[11px]">
+    <div className="aeres-ink-card mx-1 my-2 overflow-hidden">
+      <div className="flex items-center justify-between px-3 py-2 bg-amber-300 text-black border-b-2 border-aeres-ink font-semibold text-[13px]">
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5"><AlertTriangle size={14} /> {icon}</span>
           <span>
             {CONFIRM_TITLES[confirm.tool] || confirm.tool}
           </span>
         </div>
-        <span className="font-mono text-[11px]">{fileName}</span>
+        <span className="font-mono text-[12px]">{fileName}</span>
       </div>
       
       <div className="px-3.5 py-3">
         {confirm.args?.description && (
-          <p className="text-[11px] text-white/90 font-medium mb-3 leading-relaxed bg-black/10 p-2 rounded-lg border border-black/20">{confirm.args.description}</p>
+          <p className="text-[12px] text-aeres-text font-medium mb-3 leading-relaxed bg-black/10 p-2 rounded-lg border border-aeres-border">{confirm.args.description}</p>
         )}
         
         {isCommand && (
           <>
-            <pre className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-1 max-h-48 overflow-y-auto text-[11px] text-white whitespace-pre-wrap break-all font-mono">{confirm.args?.command}</pre>
-            {confirm.args?.cwd && <p className="text-[11px] text-aeres-muted font-mono mb-2 break-all">in {confirm.args.cwd}</p>}
+            <pre className="bg-aeres-bg border border-aeres-border rounded-xl p-2.5 mb-1 max-h-48 overflow-y-auto text-[12px] text-aeres-text whitespace-pre-wrap break-all font-mono">{confirm.args?.command}</pre>
+            {confirm.args?.cwd && <p className="text-[12px] text-aeres-muted font-mono mb-2 break-all">in {confirm.args.cwd}</p>}
           </>
         )}
         {confirm.tool === 'open_browser' && (
-          <p className="text-[11px] text-white font-mono mb-2 break-all">{confirm.args?.url}</p>
+          <p className="text-[12px] text-aeres-text font-mono mb-2 break-all">{confirm.args?.url}</p>
         )}
         {confirm.args?.file_path && (
-          <p className="text-[11px] text-aeres-muted font-mono mb-2 break-all">{confirm.args.file_path}</p>
+          <p className="text-[12px] text-aeres-muted font-mono mb-2 break-all">{confirm.args.file_path}</p>
         )}
         {isQuestion && (
           <>
-            <p className="text-xs text-white mb-2 whitespace-pre-wrap">{confirm.args?.question}</p>
+            <p className="text-xs text-aeres-text mb-2 whitespace-pre-wrap">{confirm.args?.question}</p>
             <textarea
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
               autoFocus
               rows={2}
               placeholder="Your answer..."
-              className="w-full resize-none rounded-xl border-2 border-black bg-aeres-bg px-2 py-1.5 text-xs text-white outline-none focus:border-[#7C3AED]"
+              className="w-full resize-none rounded-xl border border-aeres-border bg-aeres-bg px-2 py-1.5 text-xs text-aeres-text outline-none focus:border-aeres-accent"
             />
           </>
         )}
 
         {(confirm.tool === 'edit_file' || confirm.tool === 'multi_edit_file') && (
-          <button onClick={() => setShowDiff(!showDiff)} className="text-[11px] text-aeres-violet hover:underline mb-2 font-bold flex items-center gap-1">
+          <button onClick={() => setShowDiff(!showDiff)} className="text-[12px] text-aeres-violet hover:underline mb-2 font-bold flex items-center gap-1">
             {showDiff ? '▾ Hide diff preview' : '▸ Show diff preview'}
           </button>
         )}
         
         {showDiff && confirm.tool === 'edit_file' && (
-          <div className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto font-mono text-[11px] shadow-[2px_2px_0px_#000]">
+          <div className="bg-aeres-bg border border-aeres-border rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto font-mono text-[12px] ">
             <div className="text-red-400 font-bold bg-red-950/20 px-1 py-0.5 rounded mb-1">
               {(confirm.args?.find || '').split('\n').map((l, i) => <div key={`d${i}`} className="truncate">- {l}</div>)}
             </div>
@@ -275,8 +325,8 @@ function ConfirmDialog({ confirm, busy, onAccept, onReject }) {
         )}
 
         {showDiff && confirm.tool === 'multi_edit_file' && confirm.args?.edits?.map((edit, idx) => (
-          <div key={idx} className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto font-mono text-[11px] shadow-[2px_2px_0px_#000]">
-            <div className="text-aeres-muted mb-1.5 text-[10px] uppercase font-black tracking-widest border-b border-black/20 pb-1">Chunk {idx + 1}</div>
+          <div key={idx} className="bg-aeres-bg border border-aeres-border rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto font-mono text-[12px] ">
+            <div className="text-aeres-muted mb-1.5 text-[11px] font-semibold border-b border-aeres-border pb-1">Chunk {idx + 1}</div>
             <div className="text-red-400 font-bold bg-red-950/20 px-1 py-0.5 rounded mb-1">
               {(edit.find || '').split('\n').map((l, i) => <div key={`d${i}`} className="truncate">- {l}</div>)}
             </div>
@@ -287,7 +337,7 @@ function ConfirmDialog({ confirm, busy, onAccept, onReject }) {
         ))}
         
         {showDiff && confirm.tool === 'write_file' && (
-          <pre className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto text-[11px] text-white/80 whitespace-pre-wrap break-words font-mono shadow-[2px_2px_0px_#000]">
+          <pre className="bg-aeres-bg border border-aeres-border rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto text-[12px] text-aeres-text whitespace-pre-wrap break-words font-mono ">
             {confirm.args?.content || ''}
           </pre>
         )}
@@ -295,13 +345,13 @@ function ConfirmDialog({ confirm, busy, onAccept, onReject }) {
       
       <div className="flex gap-2.5 px-3.5 pb-3">
         <button onClick={() => onAccept(answer)} disabled={busy || (isQuestion && !answer.trim())}
-          className="disabled:opacity-40 flex-1 py-1.5 bg-emerald-500 text-black text-[11px] font-black rounded-full border-2 border-black shadow-[2px_2px_0px_#000] hover:translate-x-[-1px] hover:translate-y-[-1px] hover:shadow-[3px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] transition flex items-center justify-center gap-1.5 uppercase cursor-pointer"
+          className="disabled:opacity-40 flex-1 py-1.5 bg-emerald-500 text-black text-[12px] font-semibold rounded-full border-2 border-aeres-ink shadow-[2px_2px_0_var(--aeres-ink)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><polyline points="20 6 9 17 4 12"/></svg>
           {isQuestion ? 'Answer' : isCommand ? 'Run' : 'Accept'}
         </button>
         <button onClick={onReject} disabled={busy}
-          className="disabled:opacity-40 flex-1 py-1.5 bg-red-500 text-black text-[11px] font-black rounded-full border-2 border-black shadow-[2px_2px_0px_#000] hover:translate-x-[-1px] hover:translate-y-[-1px] hover:shadow-[3px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] transition flex items-center justify-center gap-1.5 uppercase cursor-pointer"
+          className="disabled:opacity-40 flex-1 py-1.5 bg-red-500 text-black text-[12px] font-semibold rounded-full border-2 border-aeres-ink shadow-[2px_2px_0_var(--aeres-ink)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           {isQuestion ? 'Skip' : 'Reject'}
@@ -370,35 +420,36 @@ export default function RagChat() {
     clearCatalystRequest()
   }, [catalystRequested, clearCatalystRequest])
 
+  // Quick tasks: each one starts an agent task, which still asks before it changes anything
   const WORKFLOWS = [
     {
-      name: 'React UI',
-      icon: <Palette size={10} />,
-      desc: 'Build landing pages & UI',
-      prompt: 'Create a modern React Landing Page with gorgeous CSS glassmorphism styling, responsive flex layouts, and custom theme tokens.'
+      name: 'Write tests',
+      icon: <FlaskConical size={13} aria-hidden="true" />,
+      desc: 'Tests for the functions of the open file',
+      prompt: 'Write unit tests for the functions in the open file. Cover normal cases and edge cases, and explain each test in one line.'
     },
     {
-      name: 'Snapshot',
-      icon: <FlaskConical size={10} />,
-      desc: 'Create mock snapshot tests',
-      prompt: 'Analyze my file and generate comprehensive mock snapshot unit tests covering all functions and edge cases.'
+      name: 'Clean up this file',
+      icon: <Zap size={13} aria-hidden="true" />,
+      desc: 'Clearer names, smaller functions, same behaviour',
+      prompt: 'Make the open file easier to read: clearer names, smaller functions and short comments. Keep the behaviour the same and explain what you changed.'
     },
     {
-      name: 'Optimize',
-      icon: <Zap size={10} />,
-      desc: 'Modernize & clean code',
-      prompt: 'Refactor this file to implement asynchronous code execution, robust error boundary logic, and ES6+ standards.'
+      name: 'Fix build errors',
+      icon: <Hammer size={13} aria-hidden="true" />,
+      desc: 'Run the project and fix what fails',
+      prompt: 'Run the project, find the errors it shows, and fix them one by one. Explain the cause of each error.'
     },
     {
-      name: 'Build',
-      icon: <Hammer size={10} />,
-      desc: 'Auto compile & run scripts',
-      prompt: 'Inspect active file dependency imports, setup build packages, run compiles and fix syntax compilation errors.'
+      name: 'Start a web page',
+      icon: <Palette size={13} aria-hidden="true" />,
+      desc: 'A simple page with React',
+      prompt: 'Create a simple React page with a header, a short text and a button. Use plain CSS and explain the files you create.'
     },
     {
       name: 'Catalyst',
-      icon: <Globe size={10} />,
-      desc: 'Open-Source Catalyst Guide',
+      icon: <Globe size={13} aria-hidden="true" />,
+      desc: 'Move old code to a newer library',
       prompt: '/catalyst '
     }
   ]
@@ -471,6 +522,18 @@ export default function RagChat() {
   }
 
   const messages = mode === 'agent' ? agentMessages : (chatMessages || [])
+
+  // Answers already here when the panel opened appear at once; new ones are written out
+  const seenRef = useRef(null)
+  if (!seenRef.current) seenRef.current = new WeakSet([...(chatMessages || []), ...(agentMessages || [])])
+  const reduceMotion = useReducedMotion()
+  const editorSettings = useStore((s) => s.editorSettings)
+  const typewriter = !reduceMotion && setting(editorSettings, 'answerAnimation') === 'typewriter'
+  const typeSpeed = setting(editorSettings, 'typewriterSpeed')
+  const keepScrolledDown = () => {
+    const el = scrollRef.current
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight
+  }
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -691,7 +754,8 @@ export default function RagChat() {
       const resultMsg = { 
         role: 'assistant', 
         content: fullAnswer || 'No architecture plan generated.',
-        diagramData: diagramResult.diagram_data
+        diagramData: diagramResult.diagram_data,
+        streamed: true, // already shown live while it arrived, so no typewriter
       }
       
       if (mode === 'agent') appendAgentMessage(resultMsg)
@@ -742,7 +806,7 @@ export default function RagChat() {
       const context = activeTab?.content?.slice(0, 3000) || ''
       // Read the live list: the message just sent is its last entry
       const history = useStore.getState().chatMessages.slice(-7, -1).map(m => ({ role: m.role, content: m.content }))
-      const data = await e.rag.query(question, context, { rootPath, history, images, signal })
+      const data = await e.rag.query(question, context, { rootPath, history, images, signal, answerStyle: setting(useStore.getState().editorSettings, 'answerStyle') })
       appendChatMessage({ role: 'assistant', content: data.answer || 'No answer.' })
     } catch (err) {
       if (!signal.aborted) throw err // stopped by Interrupt or Clear: no message
@@ -827,7 +891,7 @@ export default function RagChat() {
             setStreamedCatalystAnswer(fullAnswer)
           }
           const diagramResult = await dPromise
-          say({ role: 'assistant', content: fullAnswer || 'No architecture plan generated.', diagramData: diagramResult.diagram_data })
+          say({ role: 'assistant', content: fullAnswer || 'No architecture plan generated.', diagramData: diagramResult.diagram_data, streamed: true })
         } catch (err) {
           if (!signal.aborted) say({ role: 'assistant', content: err.message })
         } finally {
@@ -904,96 +968,59 @@ export default function RagChat() {
 
   return (
     <div 
-      className="flex h-full flex-col bg-aeres-bg animate-fade-in relative"
+      className="flex h-full flex-col bg-aeres-bg relative"
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
-      {/* Mode Header */}
-      <div className="flex p-2 gap-1.5 bg-slate-950/40 border-b border-aeres-border shrink-0">
-        {[['chat', 'Chat', MessageSquare, 'Ask questions. Nothing is changed.'], ['agent', 'Agent', Zap, 'Can edit files and run commands. Asks you first.']].map(([id, label, Icon, title]) => (
-          <button
-            key={id}
-            type="button"
-            title={title}
-            disabled={agentRunning || chatLoading}
-            onClick={() => setMode(id)}
-            className={`flex-1 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest transition flex items-center justify-center gap-1.5 disabled:opacity-60 ${
-              mode === id ? 'bg-[#7C3AED] text-black shadow-[2px_2px_0px_#000]' : 'text-slate-400 hover:text-white bg-slate-950/40'
-            }`}
-          >
-            <Icon size={12} /> {label}
-          </button>
-        ))}
-      </div>
-
-      {/* Active file indicator */}
-      {activeTab && (
-        <div className="flex items-center gap-2.5 px-3.5 py-2 border-b border-aeres-border bg-aeres-surface/20 shrink-0">
-          <span className="p-1 bg-aeres-violet/10 text-aeres-violet rounded border border-aeres-violet/20 flex items-center justify-center shrink-0">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
-            </svg>
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] text-slate-200 font-extrabold truncate flex items-center gap-1.5">
-              {activeTab.name}
-              <span className="text-[10px] text-aeres-violet uppercase font-black tracking-widest bg-aeres-violet/10 px-1 py-0.5 rounded border border-aeres-violet/20">Active</span>
-            </div>
-            <div className="text-[10px] text-slate-500 truncate font-mono mt-0.5">{activeTab.path}</div>
-          </div>
-        </div>
-      )}
-      
       {/* Scrollable chat body */}
       <div 
         ref={scrollRef}
         className="flex-1 overflow-y-auto px-3.5 py-4 space-y-4"
       >
-        {/* Welcome screen for empty state */}
+        {/* Empty chat: say what it is for, and offer questions to start with */}
         {messages.length === 0 && (mode !== 'agent' || agentSteps.length === 0) && (
-          <div className="flex flex-col items-center justify-center mt-6 gap-3 select-none">
-            <div className="w-full max-w-[290px] border-2 border-black bg-aeres-surface/30 p-4 rounded-3xl shadow-[2px_2px_0px_#000] text-center rotate-[-1deg] hover:rotate-0 transition-transform duration-300">
-              <div className="mx-auto w-11 h-11 mb-3 flex items-center justify-center bg-aeres-violet/20 border-2 border-black rounded-2xl shadow-[2px_2px_0px_#000] text-lg text-aeres-violet">
-                <MessageSquare size={24} />
-              </div>
-              <h3 className="text-[12px] font-black uppercase tracking-widest text-white mb-1.5">
-                Aeres AI Assistant
-              </h3>
-              <p className="text-[11px] text-slate-400 leading-relaxed font-semibold">
-                Chat with our context-aware assistant to explain code, design mock data, or refactor layouts.
-              </p>
+          <div className="mt-4 px-1">
+            <h3 className="font-display text-[16px] font-bold text-aeres-text">
+              {mode === 'agent' ? 'Give Aeres a task' : 'Ask Aeres about your code'}
+            </h3>
+            <p className="mt-1 text-[13px] leading-relaxed text-aeres-muted">
+              {mode === 'agent'
+                ? 'The agent can change files and run commands. It shows each change and waits for your OK.'
+                : activeTab ? `It reads ${activeTab.name} and the rest of your project. Nothing is changed in Chat.` : 'Open a file, or ask about the whole project. Nothing is changed in Chat.'}
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              {(mode === 'agent'
+                ? ['Add input checks to this function', 'Write tests for this file', 'Fix the error in the terminal']
+                : [activeTab ? 'Explain this file step by step' : 'What does this project do?', 'Why could this code fail?', 'How can I make this easier to read?']
+              ).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => { setInput(q); setTimeout(() => inputRef.current?.focus(), 0) }}
+                  className="aeres-sticker justify-start px-3 py-2 text-left text-[13px]"
+                >
+                  {q}
+                </button>
+              ))}
             </div>
-
-              <div className="text-left w-full max-w-[290px] text-[11px] text-aeres-muted mt-2 p-3.5 bg-aeres-surface/30 border-2 border-black rounded-2xl shadow-[2px_2px_0px_#000] space-y-2.5">
-                <p className="text-slate-500 font-extrabold uppercase tracking-widest text-[10px] mb-1">Aeres Chat Features:</p>
-                <div className="flex items-center gap-2">
-                  <svg className="w-3.5 h-3.5 text-aeres-violet shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                  <span className="font-semibold">Query global codebase context instantly</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <svg className="w-3.5 h-3.5 text-aeres-violet shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                  <span className="font-semibold">Explain codebase architecture & code stubs</span>
-                </div>
-              </div>
+            <p className="mt-3 text-[12px] text-aeres-muted">Type @ to point at a file. Select code in the editor and right-click for Explain.</p>
           </div>
         )}
-        
+
         {/* Chat messages */}
         {messages.map((msg, i) => (
           <div key={i} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'} space-y-1 animate-fade-in`}>
-            <span className={`text-[11px] font-black uppercase tracking-widest mb-0.5 flex items-center gap-1.5 ${msg.role === 'user' ? 'text-aeres-violet/90' : 'text-slate-400'}`}>
-              {msg.role === 'user' ? <>You <User size={10} /></> : msg.isAgentResult ? <><Zap size={10} /> Aeres Agent Result</> : <><Sparkles size={10} /> Aeres Assistant</>}
+            <span className={`text-[12px] font-semibold mb-0.5 ${msg.role === 'user' ? 'text-aeres-muted' : 'text-aeres-pink'}`}>
+              {msg.role === 'user' ? 'You' : msg.isAgentResult ? 'Aeres, task done' : 'Aeres'}
             </span>
-            <div className={`max-w-[95%] rounded-2xl border-2 border-black px-3.5 py-2.5 text-xs leading-relaxed overflow-hidden shadow-[2px_2px_0px_#000] hover:scale-[1.01] transition-all ${
-              msg.role === 'user'
-                ? 'bg-aeres-violet/15 text-white border-aeres-violet/40'
-                : msg.isAgentResult
-                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/40 shadow-[2.5px_2.5px_0px_rgba(16,185,129,0.25)]'
-                : 'bg-slate-950/65 text-slate-200 border-black/80'
+            <div className={`aeres-bubble min-w-0 py-2.5 text-[13px] leading-relaxed overflow-hidden ${
+              msg.role === 'user' ? 'is-user max-w-[85%] px-3.5' : `${msg.isAgentResult ? 'is-done' : 'is-aeres'} w-full px-3`
             }`}>
               {msg.role === 'assistant' ? (
                 <>
-                  <MarkdownContent content={msg.content} />
+                  {typewriter && !msg.streamed && !seenRef.current.has(msg) && typeof msg.content === 'string'
+                    ? <TypewriterMarkdown content={msg.content} speed={typeSpeed} onProgress={keepScrolledDown} onDone={() => { seenRef.current.add(msg); keepScrolledDown() }} />
+                    : <MarkdownContent content={msg.content} />}
                   {msg.diagramData && <WorkflowDiagram data={msg.diagramData} />}
                 </>
               ) : (
@@ -1005,17 +1032,15 @@ export default function RagChat() {
   
         {/* Chat Loading Skeleton */}
         {chatLoading && (
-          <div className="flex flex-col items-start space-y-1 animate-pulse relative group">
-            <span className="text-[11px] font-black uppercase tracking-widest mb-0.5 text-slate-400 flex items-center gap-1.5"><Sparkles size={10} /> Aeres Assistant</span>
-            <div className="rounded-2xl bg-slate-950/50 border-2 border-black px-4 py-3 shadow-[2px_2px_0px_#000] flex flex-col gap-3 max-w-full">
+          <div className="flex flex-col items-start space-y-1 relative group" role="status" aria-label="Aeres is writing">
+            <span className="text-[12px] font-semibold mb-0.5 text-aeres-pink">Aeres</span>
+            <div className="aeres-bubble is-aeres px-4 py-3 flex flex-col gap-3 max-w-full">
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-1">
-                  <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '300ms' }} />
+                  <div className="w-3 h-3 rounded-full border-2 border-aeres-violet border-t-transparent animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 </div>
-                <span className="text-[11px] text-slate-500 font-extrabold uppercase tracking-widest font-mono">
-                  {streamedCatalystAnswer ? "Catalyst Thinking..." : "Synthesizing..."}
+                <span className="text-[12px] text-aeres-muted font-semibold">
+                  {streamedCatalystAnswer ? 'Catalyst is thinking' : 'Writing an answer'}
                 </span>
                 
                 <button
@@ -1023,14 +1048,14 @@ export default function RagChat() {
                     useStore.getState().stopAI()
                     setChatLoading(false)
                   }}
-                  className="ml-2 px-2 py-0.5 bg-red-500/20 text-red-500 border border-red-500/40 rounded-full text-[10px] font-black uppercase hover:bg-red-500 hover:text-black transition-all cursor-pointer shadow-[2px_2px_0px_#000]"
+                  className="aeres-sticker ml-2 px-2.5 py-0.5 text-[12px]"
                 >
                   Interrupt
                 </button>
               </div>
 
               {streamedCatalystAnswer && (
-                <div className="text-sm text-slate-300 w-full overflow-hidden markdown-body" style={{ minWidth: 300 }}>
+                <div className="text-sm text-aeres-text w-full overflow-hidden markdown-body" style={{ minWidth: 300 }}>
                   <MarkdownContent content={streamedCatalystAnswer} />
                 </div>
               )}
@@ -1041,11 +1066,9 @@ export default function RagChat() {
         {/* Agent steps */}
         {mode === 'agent' && agentSteps.length > 0 && (
           <div className="flex flex-col items-start w-full space-y-1.5">
-            <span className="text-[11px] font-black uppercase tracking-widest mb-0.5 text-slate-400 flex items-center gap-1.5">
-              <Zap size={12} className="animate-pulse text-aeres-violet" /> Agent Execution Console
-            </span>
-            <div className="w-full rounded-2xl border-2 border-black bg-slate-950/30 px-3.5 py-3 shadow-[2px_2px_0px_#000]">
-              <div className="border-l-2 border-[#7C3AED]/30 pl-3 space-y-2">
+            <span className="text-[12px] font-semibold mb-0.5 text-aeres-pink">Aeres, steps of this task</span>
+            <div className="aeres-bubble is-aeres w-full px-3.5 py-3">
+              <div className="space-y-2">
                 {agentSteps.map((step, i) => (
                   <AgentStep key={i} step={step} running={agentRunning} live={agentRunning && i === agentSteps.length - 1} />
                 ))}
@@ -1055,28 +1078,26 @@ export default function RagChat() {
         )}
   
         {mode === 'agent' && agentChanges.length > 0 && !agentRunning && (
-          <div className="flex items-center gap-2 rounded-lg border border-aeres-border bg-slate-950/40 px-3 py-2 text-[12px] text-slate-300">
+          <div className="aeres-bubble is-aeres flex w-full items-center gap-2 px-3 py-2 text-[13px]">
             <span className="flex-1" title={agentChanges.map((c) => c.path).join('\n')}>
               This task changed {agentChanges.length} {agentChanges.length === 1 ? 'file' : 'files'}.
             </span>
-            <button type="button" onClick={undoAgentChanges} className="rounded border border-aeres-border px-2 py-1 font-semibold hover:bg-white/10">Undo all</button>
+            <button type="button" onClick={undoAgentChanges} className="aeres-sticker px-2.5 py-1 text-[12px]">Undo all</button>
           </div>
         )}
 
         <ConfirmDialog confirm={pendingConfirm} busy={confirmBusy} onAccept={(text) => answerAgent(true, text)} onReject={() => answerAgent(false)} />
   
         {mode === 'agent' && agentRunning && !pendingConfirm && (
-          <div className="flex items-center gap-3 text-[11px] text-slate-500 pl-3">
+          <div className="flex items-center gap-3 text-[12px] text-aeres-muted pl-3">
             <div className="flex gap-1">
-              <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '0ms' }} />
-              <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '150ms' }} />
-              <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '300ms' }} />
+              <div className="w-3 h-3 rounded-full border-2 border-aeres-violet border-t-transparent animate-spin motion-reduce:animate-none" aria-hidden="true" />
             </div>
-            <span className="font-extrabold uppercase tracking-widest text-[10px] text-aeres-violet animate-pulse">Agent running...</span>
+            <span role="status" className="font-semibold text-[13px] text-aeres-muted">Aeres is working on it</span>
             
             <button
               onClick={() => useStore.getState().stopAI()}
-              className="px-2 py-0.5 bg-red-500/20 text-red-500 border border-red-500/40 rounded-full text-[10px] font-black uppercase hover:bg-red-500 hover:text-black transition-all cursor-pointer shadow-[2px_2px_0px_#000]"
+              className="aeres-sticker px-2.5 py-0.5 text-[12px]"
             >
               Interrupt
             </button>
@@ -1086,9 +1107,9 @@ export default function RagChat() {
   
       {/* Attached Images Previews */}
       {attachedImages.length > 0 && (
-        <div className="flex gap-2 px-3 py-2 bg-slate-950/40 border-t border-aeres-border overflow-x-auto shrink-0 max-h-20">
+        <div className="flex gap-2 px-3 py-2 bg-aeres-bg border-t border-aeres-border overflow-x-auto shrink-0 max-h-20">
           {attachedImages.map((img, idx) => (
-            <div key={idx} className="relative group w-12 h-12 rounded-xl border border-slate-700/50 overflow-hidden bg-slate-950 flex-shrink-0">
+            <div key={idx} className="relative group w-12 h-12 rounded-xl border border-aeres-border overflow-hidden bg-aeres-bg flex-shrink-0">
               <img src={img} className="w-full h-full object-cover" />
               <button aria-label="Remove image" title="Remove image"
                 onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
@@ -1104,20 +1125,20 @@ export default function RagChat() {
   
       {/* Mentions Dropdown Menu */}
       {showMentions && (
-        <div className="absolute bottom-16 left-2 right-2 max-h-40 overflow-y-auto bg-slate-950 border-2 border-black rounded-2xl shadow-2xl p-1 z-50 backdrop-blur-md animate-in slide-in-from-bottom-2 duration-150">
-          <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-2.5 py-1.5 border-b border-black/20 mb-1">Reference Open File</div>
+        <div className="aeres-ink-card absolute bottom-16 left-2 right-2 max-h-40 overflow-y-auto p-1 z-50">
+          <div className="text-[12px] font-semibold text-aeres-muted px-2.5 py-1.5 mb-1">Point at an open file</div>
           {tabs.filter(t => t.name.toLowerCase().includes(mentionQuery.toLowerCase())).map((tab) => (
             <button
               key={tab.id}
               onClick={() => insertMention(tab.name)}
-              className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold transition flex items-center gap-1.5 cursor-pointer"
+              className="aeres-menu-item w-full text-left px-2.5 py-1.5 rounded-lg text-[13px] flex items-center gap-1.5"
             >
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
               <span className="truncate">{tab.name}</span>
             </button>
           ))}
           {tabs.filter(t => t.name.toLowerCase().includes(mentionQuery.toLowerCase())).length === 0 && (
-            <div className="text-slate-500 text-[11px] italic px-2.5 py-1.5">No matching active files.</div>
+            <div className="text-aeres-muted text-[12px] px-2.5 py-1.5">No open file has that name.</div>
           )}
         </div>
       )}
@@ -1125,43 +1146,43 @@ export default function RagChat() {
       {/* Catalyst Modal */}
       {showCatalystModal && (
         <div className="absolute inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-slate-900 border-2 border-black rounded-3xl p-5 w-full max-w-sm shadow-[4px_4px_0px_#000] flex flex-col gap-4">
+          <div className="aeres-ink-card w-full max-w-sm p-5 flex flex-col gap-4">
             <div className="flex justify-between items-center">
-              <h3 className="text-white font-black uppercase tracking-widest flex items-center gap-2">
-                <Globe className="text-[#7C3AED]" size={16} /> Open-Source Catalyst
+              <h3 className="text-aeres-text font-semibold flex items-center gap-2">
+                <Globe className="text-aeres-accent" size={16} /> Catalyst: plan a change in a GitHub project
               </h3>
               <button aria-label="Close" title="Close" 
                 onClick={() => setShowCatalystModal(false)}
-                className="text-slate-400 hover:text-white transition"
+                className="text-aeres-muted hover:text-aeres-text transition"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>
             
-            <p className="text-[11px] text-slate-400 font-medium">
+            <p className="text-[12px] text-aeres-muted font-medium">
               Enter a GitHub URL and describe the issue or architectural change you want to make. Catalyst will parse the entire repository layout and generate a Staff Engineer execution plan.
             </p>
             
             <div className="space-y-3">
               <div>
-                <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest mb-1.5 block">Repository URL</label>
+                <label className="text-[12px] font-semibold text-aeres-muted mb-1.5 block">Repository URL</label>
                 <input 
                   type="text" 
                   placeholder="https://github.com/user/repo" 
                   value={catalystUrl}
                   onChange={e => setCatalystUrl(e.target.value)}
-                  className="w-full bg-black/50 border-2 border-black rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-[#7C3AED] shadow-[2px_2px_0px_#000]"
+                  className="w-full bg-aeres-bg border border-aeres-border rounded-xl px-3 py-2 text-xs text-aeres-text placeholder:text-aeres-muted focus:outline-none focus:border-aeres-accent "
                 />
               </div>
               
               <div>
-                <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest mb-1.5 block">Goal / Issue</label>
+                <label className="text-[12px] font-semibold text-aeres-muted mb-1.5 block">Goal / Issue</label>
                 <textarea 
                   placeholder="I want to add a dark mode toggle button to the layout. Where should I put the state management?" 
                   value={catalystQuery}
                   onChange={e => setCatalystQuery(e.target.value)}
                   rows={3}
-                  className="w-full bg-black/50 border-2 border-black rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-[#7C3AED] shadow-[2px_2px_0px_#000] resize-none"
+                  className="w-full bg-aeres-bg border border-aeres-border rounded-xl px-3 py-2 text-xs text-aeres-text placeholder:text-aeres-muted focus:outline-none focus:border-aeres-accent resize-none"
                 />
               </div>
             </div>
@@ -1169,9 +1190,9 @@ export default function RagChat() {
             <button 
               onClick={handleCatalystSubmit}
               disabled={!catalystUrl.trim() || !catalystQuery.trim() || chatLoading}
-              className="w-full mt-2 bg-[#7C3AED] hover:bg-[#8B5CF6] disabled:opacity-50 disabled:hover:bg-[#7C3AED] text-black font-black uppercase tracking-widest text-[11px] py-2.5 rounded-xl border-2 border-black shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:translate-x-[1px] active:shadow-[1px_1px_0px_#000] transition-all flex justify-center items-center gap-2"
+              className="btn-aeres bg-aeres-violet w-full mt-2 py-2.5 text-[13px] disabled:opacity-50 flex justify-center items-center gap-2"
             >
-              {chatLoading ? <div className="w-3 h-3 border-2 border-black border-t-transparent rounded-full animate-spin" /> : <Rocket size={14} />}
+              {chatLoading ? <div className="w-3 h-3 border border-aeres-border border-t-transparent rounded-full animate-spin" /> : <Rocket size={14} />}
               Launch Catalyst
             </button>
           </div>
@@ -1180,7 +1201,9 @@ export default function RagChat() {
 
       {/* Workflows Pill Ribbon */}
       {!agentRunning && (
-        <div className="flex gap-1.5 px-3 py-2 bg-slate-950/20 border-t border-aeres-border overflow-x-auto shrink-0 scrollbar-hide">
+        <div className="shrink-0 border-t-2 border-dashed border-aeres-border px-3 py-2">
+          <p className="mb-1.5 text-[12px] text-aeres-muted">Quick tasks (the agent asks before each change)</p>
+          <div className="flex flex-wrap gap-1.5">
           {WORKFLOWS.map((wf, idx) => (
             <button
               key={idx}
@@ -1194,33 +1217,29 @@ export default function RagChat() {
                   handleSend(wf.prompt, { mode: 'agent' })
                 }
               }}
-              className="flex-shrink-0 px-3 py-1 rounded-full border-2 border-black bg-slate-950/40 text-[11px] text-slate-400 hover:text-white hover:bg-aeres-violet hover:text-black font-extrabold uppercase transition flex items-center gap-1 hover:scale-105 active:scale-95 shadow-[2px_2px_0px_#000] cursor-pointer"
+              className="aeres-sticker gap-1.5 px-3 py-1 text-[12px]"
               title={wf.desc}
             >
               {wf.icon}
               <span>{wf.name}</span>
             </button>
           ))}
+          </div>
         </div>
       )}
   
-      {/* Input Tray */}
-      <div className="flex shrink-0 items-center gap-2 border-t border-aeres-border bg-slate-950/40 p-2 relative shrink-0">
+      {/* Input tray, with the file Aeres reads named just above the box */}
+      {activeTab && (
+        <p className="shrink-0 truncate border-t-2 border-aeres-ink px-3 pt-1.5 text-[12px] text-aeres-muted" title={activeTab.path}>
+          Reading <span className="font-semibold text-aeres-text">{activeTab.name}</span>
+        </p>
+      )}
+      <div className={`relative flex shrink-0 items-center gap-2 p-2 ${activeTab ? '' : 'border-t-2 border-aeres-ink'}`}>
         
         {/* Pulsing Active Voice visualizer bubble */}
         {listening && (
-          <div className="absolute top-[-36px] left-2 right-2 h-8 rounded-full border-2 border-black bg-red-500 text-black text-[11px] font-black flex items-center justify-between px-4 shadow-[2px_2px_0px_#000] animate-bounce-subtle z-40">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-black animate-ping" />
-              <span className="uppercase tracking-widest">Listening... speak now</span>
-            </div>
-            <div className="flex items-center gap-0.5">
-              <div className="w-1 bg-black animate-[pulse_0.4s_infinite]" style={{ height: '8px' }} />
-              <div className="w-1 bg-black animate-[pulse_0.6s_infinite]" style={{ height: '14px' }} />
-              <div className="w-1 bg-black animate-[pulse_0.3s_infinite]" style={{ height: '10px' }} />
-              <div className="w-1 bg-black animate-[pulse_0.5s_infinite]" style={{ height: '16px' }} />
-              <div className="w-1 bg-black animate-[pulse_0.4s_infinite]" style={{ height: '6px' }} />
-            </div>
+          <div role="status" className="aeres-sticker absolute top-[-38px] left-2 right-2 h-8 justify-start px-4 z-40 text-[13px]" style={{ background: 'var(--aeres-pink)' }}>
+            Listening. Speak now, then press the microphone again to stop.
           </div>
         )}
 
@@ -1236,8 +1255,9 @@ export default function RagChat() {
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={agentRunning}
-          className="p-1.5 rounded-xl border-2 border-black bg-aeres-surface/20 text-aeres-muted hover:text-white hover:bg-aeres-violet hover:text-black transition shadow-[2px_2px_0px_#000] focus:outline-none disabled:opacity-50 flex items-center justify-center cursor-pointer active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000]"
-          title="Upload image"
+          aria-label="Attach an image"
+          className="aeres-sticker h-8 w-8 p-0 disabled:opacity-50"
+          title="Attach an image"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
@@ -1251,12 +1271,10 @@ export default function RagChat() {
           type="button"
           onClick={toggleListening}
           disabled={agentRunning}
-          className={`p-1.5 rounded-xl border-2 border-black transition focus:outline-none disabled:opacity-50 flex items-center justify-center cursor-pointer active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] ${
-            listening
-              ? 'bg-red-500 text-black animate-pulse shadow-[0_0_12px_rgba(239,68,68,0.6)]'
-              : 'bg-slate-950/20 text-slate-400 hover:text-white hover:bg-aeres-violet hover:text-black shadow-[2px_2px_0px_#000]'
-          }`}
-          title={listening ? 'Listening... click to stop' : 'Voice prompt (speech-to-text)'}
+          aria-label={listening ? 'Stop listening' : 'Speak your question'}
+          aria-pressed={listening}
+          className={`aeres-sticker h-8 w-8 p-0 disabled:opacity-50 ${listening ? 'is-on' : ''}`}
+          title={listening ? 'Stop listening' : 'Speak your question'}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             {listening ? (
@@ -1284,14 +1302,15 @@ export default function RagChat() {
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           disabled={agentRunning}
-          placeholder={mode === 'agent' ? 'Tell me what to build...' : 'Ask about your code…'}
-          className="flex-1 rounded-xl border-2 border-black bg-aeres-surface/50 px-3 py-1.5 text-xs text-aeres-text placeholder:text-aeres-muted/60 focus:border-[#7C3AED] focus:outline-none disabled:opacity-50 shadow-[2px_2px_0px_#000]"
+          aria-label={mode === 'agent' ? 'Task for the agent' : 'Question for Aeres'}
+          placeholder={mode === 'agent' ? 'Describe the task' : 'Ask about your code'}
+          className="h-8 min-w-0 flex-1 px-3 text-[13px] disabled:opacity-50"
         />
         <button
           type="button"
           onClick={handleSend}
           disabled={agentRunning || (!input.trim() && attachedImages.length === 0)}
-          className="rounded-xl border-2 border-black bg-aeres-violet px-3 py-1.5 text-xs font-black text-black transition hover:translate-x-[-1px] hover:translate-y-[-1px] hover:shadow-[3px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] disabled:opacity-40 shadow-[2px_2px_0px_#000] cursor-pointer uppercase tracking-wider"
+          className="btn-aeres bg-aeres-violet h-8 px-4 text-[13px] disabled:opacity-40"
         >
           {mode === 'agent' ? <span className="flex items-center gap-1"><Zap size={12} /> Run</span> : 'Send'}
         </button>

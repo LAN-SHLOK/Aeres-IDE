@@ -165,10 +165,10 @@ export default function DatabaseViewer() {
         {/* Header */}
         <div className="flex items-center gap-2 border-b border-[var(--aeres-border)]/20 px-3 py-2.5">
           <Database className="h-4 w-4 text-[var(--aeres-violet)]" />
-          <span className="text-[12px] font-bold uppercase tracking-wider text-[var(--aeres-muted)]">
+          <span className="text-[12px] font-bold text-[var(--aeres-muted)]">
             Tables
           </span>
-          <span className="ml-auto rounded-full bg-[var(--aeres-violet)]/15 px-1.5 py-0.5 text-[11px] font-bold text-[var(--aeres-violet)]">
+          <span className="ml-auto rounded-full bg-[var(--aeres-violet)]/15 px-1.5 py-0.5 text-[12px] font-bold text-[var(--aeres-violet)]">
             {tables.length}
           </span>
         </div>
@@ -209,7 +209,7 @@ export default function DatabaseViewer() {
                     selectedTable === t.name && !queryMode ? 'text-[var(--aeres-violet)]' : 'text-[var(--aeres-muted)]/50 group-hover:text-[var(--aeres-muted)]'
                   }`} />
                   <span className="truncate">{t.name}</span>
-                  <span className="ml-auto shrink-0 rounded bg-white/5 px-1 py-0.5 text-[11px] font-mono text-[var(--aeres-muted)]/60">
+                  <span className="ml-auto shrink-0 rounded bg-white/5 px-1 py-0.5 text-[12px] font-mono text-[var(--aeres-muted)]/60">
                     {t.row_count >= 0 ? t.row_count.toLocaleString() : '?'}
                   </span>
                 </button>
@@ -217,7 +217,7 @@ export default function DatabaseViewer() {
 
               {views.length > 0 && (
                 <>
-                  <div className="mt-3 mb-1 flex items-center gap-1.5 px-2 text-[11px] font-bold uppercase tracking-widest text-[var(--aeres-muted)]/50">
+                  <div className="mt-3 mb-1 flex items-center gap-1.5 px-2 text-[12px] font-bold text-[var(--aeres-muted)]/50">
                     <Eye className="h-3 w-3" /> Views
                   </div>
                   {views.map(v => (
@@ -241,7 +241,7 @@ export default function DatabaseViewer() {
         </div>
 
         {/* DB file badge */}
-        <div className="border-t border-[var(--aeres-border)]/20 px-3 py-2 text-[11px] text-[var(--aeres-muted)]/50 truncate" title={filePath}>
+        <div className="border-t border-[var(--aeres-border)]/20 px-3 py-2 text-[12px] text-[var(--aeres-muted)]/50 truncate" title={filePath}>
           📁 {activeTab?.name}
         </div>
       </div>
@@ -256,10 +256,10 @@ export default function DatabaseViewer() {
               <span className="font-semibold text-[var(--aeres-text)]">{selectedTable}</span>
               <span className="text-[var(--aeres-muted)]/60">•</span>
               <Rows3 className="h-3 w-3 text-[var(--aeres-muted)]/60" />
-              <span className="text-[11px] text-[var(--aeres-muted)]">{total.toLocaleString()} rows</span>
+              <span className="text-[12px] text-[var(--aeres-muted)]">{total.toLocaleString()} rows</span>
               <span className="text-[var(--aeres-muted)]/60">•</span>
               <Columns3 className="h-3 w-3 text-[var(--aeres-muted)]/60" />
-              <span className="text-[11px] text-[var(--aeres-muted)]">{columns.length} columns</span>
+              <span className="text-[12px] text-[var(--aeres-muted)]">{columns.length} columns</span>
             </div>
           )}
 
@@ -267,7 +267,7 @@ export default function DatabaseViewer() {
 
           <button
             onClick={() => { setQueryMode(!queryMode); setQueryResult(null); setError(null) }}
-            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
+            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-semibold transition-all ${
               queryMode
                 ? 'bg-[var(--aeres-violet)] text-white shadow-lg shadow-[var(--aeres-violet)]/20'
                 : 'bg-white/5 text-[var(--aeres-muted)] hover:bg-[var(--aeres-violet)]/15 hover:text-[var(--aeres-violet)]'
@@ -279,7 +279,7 @@ export default function DatabaseViewer() {
 
           <button
             onClick={() => (queryMode ? handleRunQuery() : setRefreshes((n) => n + 1))}
-            className="flex items-center gap-1 rounded-lg bg-white/5 px-2 py-1 text-[11px] text-[var(--aeres-muted)] hover:bg-white/10 transition-all"
+            className="flex items-center gap-1 rounded-lg bg-white/5 px-2 py-1 text-[12px] text-[var(--aeres-muted)] hover:bg-white/10 transition-all"
             title="Refresh"
           >
             <RotateCcw className="h-3 w-3" />
@@ -289,7 +289,7 @@ export default function DatabaseViewer() {
         {/* Query input bar */}
         {queryMode && (
           <div className="flex items-center gap-2 border-b border-[var(--aeres-border)]/20 bg-[var(--aeres-surface)]/30 px-3 py-2">
-            <span className="text-[11px] font-bold text-[var(--aeres-violet)] uppercase tracking-wider shrink-0">SQL</span>
+            <span className="text-[12px] font-bold text-[var(--aeres-violet)] shrink-0">SQL</span>
             <input
               type="text"
               value={customQuery}
@@ -301,7 +301,7 @@ export default function DatabaseViewer() {
             <button
               onClick={handleRunQuery}
               disabled={tableLoading}
-              className="flex items-center gap-1 rounded-lg bg-[var(--aeres-violet)] px-3 py-1.5 text-[11px] font-bold text-white shadow-lg shadow-[var(--aeres-violet)]/20 hover:brightness-110 transition-all disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg bg-[var(--aeres-violet)] px-3 py-1.5 text-[12px] font-bold text-white shadow-lg shadow-[var(--aeres-violet)]/20 hover:brightness-110 transition-all disabled:opacity-50"
             >
               {tableLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
               Run
@@ -329,7 +329,7 @@ export default function DatabaseViewer() {
             <table className="w-full text-[12px] border-collapse">
               <thead className="sticky top-0 z-[5]">
                 <tr className="bg-[var(--aeres-surface)]/90 backdrop-blur-md">
-                  <th className="w-10 border-b border-[var(--aeres-border)]/20 px-2 py-2 text-center text-[11px] font-bold text-[var(--aeres-muted)]/50">
+                  <th className="w-10 border-b border-[var(--aeres-border)]/20 px-2 py-2 text-center text-[12px] font-bold text-[var(--aeres-muted)]/50">
                     #
                   </th>
                   {displayColumns.map(col => (
@@ -341,10 +341,10 @@ export default function DatabaseViewer() {
                       <div className="flex items-center gap-1">
                         <span className="font-bold text-[var(--aeres-text)]">{col.name}</span>
                         {col.pk && (
-                          <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-bold text-amber-400">PK</span>
+                          <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[11px] font-bold text-amber-400">PK</span>
                         )}
                         {col.type && (
-                          <span className="rounded bg-white/5 px-1 py-0.5 text-[10px] font-mono text-[var(--aeres-muted)]/50">{col.type}</span>
+                          <span className="rounded bg-white/5 px-1 py-0.5 text-[11px] font-mono text-[var(--aeres-muted)]/50">{col.type}</span>
                         )}
                         <span className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity">
                           {sortCol === col.name ? (
@@ -364,7 +364,7 @@ export default function DatabaseViewer() {
                     key={ri}
                     className="border-b border-[var(--aeres-border)]/10 transition-colors hover:bg-[var(--aeres-violet)]/5"
                   >
-                    <td className="px-2 py-1.5 text-center text-[11px] font-mono text-[var(--aeres-muted)]/40">
+                    <td className="px-2 py-1.5 text-center text-[12px] font-mono text-[var(--aeres-muted)]/40">
                       {queryMode ? ri + 1 : page * PAGE_SIZE + ri + 1}
                     </td>
                     {displayColumns.map(col => {
@@ -373,9 +373,9 @@ export default function DatabaseViewer() {
                       return (
                         <td key={col.name} className="px-3 py-1.5 font-mono max-w-xs truncate">
                           {isNull ? (
-                            <span className="rounded bg-slate-500/10 px-1.5 py-0.5 text-[11px] italic text-[var(--aeres-muted)]/40">NULL</span>
+                            <span className="rounded bg-slate-500/10 px-1.5 py-0.5 text-[12px] italic text-[var(--aeres-muted)]/40">NULL</span>
                           ) : typeof val === 'boolean' ? (
-                            <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${val ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'}`}>
+                            <span className={`rounded-full px-1.5 py-0.5 text-[12px] font-bold ${val ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'}`}>
                               {String(val)}
                             </span>
                           ) : typeof val === 'number' ? (
@@ -410,24 +410,24 @@ export default function DatabaseViewer() {
         {/* Pagination footer */}
         {!queryMode && totalPages > 1 && (
           <div className="flex items-center justify-between border-t border-[var(--aeres-border)]/20 bg-[var(--aeres-surface)]/40 px-3 py-1.5">
-            <span className="text-[11px] text-[var(--aeres-muted)]">
+            <span className="text-[12px] text-[var(--aeres-muted)]">
               Showing {(page * PAGE_SIZE + 1).toLocaleString()}–{Math.min((page + 1) * PAGE_SIZE, total).toLocaleString()} of {total.toLocaleString()}
             </span>
             <div className="flex items-center gap-1">
               <button
                 onClick={() => setPage(p => Math.max(0, p - 1))}
                 disabled={page === 0}
-                className="rounded-lg bg-white/5 px-2.5 py-1 text-[11px] text-[var(--aeres-muted)] hover:bg-white/10 transition-all disabled:opacity-30"
+                className="rounded-lg bg-white/5 px-2.5 py-1 text-[12px] text-[var(--aeres-muted)] hover:bg-white/10 transition-all disabled:opacity-30"
               >
                 ← Prev
               </button>
-              <span className="px-2 text-[11px] font-mono text-[var(--aeres-muted)]">
+              <span className="px-2 text-[12px] font-mono text-[var(--aeres-muted)]">
                 {page + 1} / {totalPages}
               </span>
               <button
                 onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
                 disabled={page >= totalPages - 1}
-                className="rounded-lg bg-white/5 px-2.5 py-1 text-[11px] text-[var(--aeres-muted)] hover:bg-white/10 transition-all disabled:opacity-30"
+                className="rounded-lg bg-white/5 px-2.5 py-1 text-[12px] text-[var(--aeres-muted)] hover:bg-white/10 transition-all disabled:opacity-30"
               >
                 Next →
               </button>

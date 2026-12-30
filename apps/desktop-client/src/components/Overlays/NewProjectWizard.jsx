@@ -65,7 +65,7 @@ export default function NewProjectWizard({ onClose }) {
         <div className="p-6 flex-1 overflow-y-auto">
           {/* Project Name Input */}
           <div className="mb-6">
-            <label className="block text-xs font-bold uppercase tracking-wider text-aeres-muted mb-2">Project Name</label>
+            <label className="block text-xs font-bold text-aeres-muted mb-2">Project Name</label>
             <input
               type="text"
               value={projectName}
@@ -79,7 +79,7 @@ export default function NewProjectWizard({ onClose }) {
 
           {/* Templates Grid */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-aeres-muted mb-3">Select Template</label>
+            <label className="block text-xs font-bold text-aeres-muted mb-3">Select Template</label>
             <div className="grid grid-cols-2 gap-3">
               {templates.map((t) => (
                 <button
@@ -87,7 +87,7 @@ export default function NewProjectWizard({ onClose }) {
                   onClick={() => setSelectedTemplate(t.id)}
                   className={`text-left p-4 rounded-lg border transition-all duration-200 ${
                     selectedTemplate === t.id
-                      ? 'bg-aeres-violet/10 border-aeres-violet shadow-[0_0_15px_rgba(124,58,237,0.2)]'
+                      ? 'bg-aeres-violet/10 border-aeres-violet'
                       : 'bg-black/20 border-aeres-border hover:border-aeres-muted hover:bg-black/30'
                   }`}
                 >
@@ -114,7 +114,7 @@ export default function NewProjectWizard({ onClose }) {
           <button
             onClick={handleCreate}
             disabled={!projectName.trim()}
-            className="px-5 py-2 rounded-lg text-sm font-bold bg-aeres-violet text-black hover:bg-aeres-violet/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_20px_rgba(124,58,237,0.3)]"
+            className="px-5 py-2 rounded-lg text-sm font-bold bg-aeres-violet text-black hover:bg-aeres-violet/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Generate Project
           </button>

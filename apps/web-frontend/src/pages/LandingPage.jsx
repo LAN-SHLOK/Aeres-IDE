@@ -9,23 +9,25 @@ import SmartDownload from '../components/SmartDownload.jsx'
 import { redirectToAuthForDownload } from '../utils/authRedirect.js'
 import Mermaid from '../components/Mermaid.jsx'
 
+// Windows PowerShell 5 has no &&, so the Windows steps use ; (REL-32). npm run setup makes the
+// backend venv on every system.
 const OS_SCRIPTS = {
   macos: {
     name: 'macOS',
     command: 'git clone https://github.com/LAN-SHLOK/Aeres-IDE.git && cd Aeres-IDE',
-    daemon: 'npm install && npm run dev:all',
+    daemon: 'npm run setup && npm run dev:all',
     shell: 'bash'
   },
   windows: {
     name: 'Windows',
-    command: 'git clone https://github.com/LAN-SHLOK/Aeres-IDE.git && cd Aeres-IDE',
-    daemon: 'npm install && npm run dev:all',
+    command: 'git clone https://github.com/LAN-SHLOK/Aeres-IDE.git; cd Aeres-IDE',
+    daemon: 'npm run setup; npm run dev:all',
     shell: 'powershell'
   },
   linux: {
     name: 'Linux',
     command: 'git clone https://github.com/LAN-SHLOK/Aeres-IDE.git && cd Aeres-IDE',
-    daemon: 'npm install && npm run dev:all',
+    daemon: 'npm run setup && npm run dev:all',
     shell: 'bash'
   }
 }
@@ -235,7 +237,7 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
               Aeres IDE
             </span>
             <button
-              onClick={() => copyScript(OS_SCRIPTS[activeOs].command)}
+              onClick={() => copyScript(`${OS_SCRIPTS[activeOs].command}\n${OS_SCRIPTS[activeOs].daemon}`)}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-display font-black uppercase tracking-wider transition-all border-[3px] border-black ${copied ? 'bg-emerald-300 text-black shadow-[2px_2px_0px_#000000] translate-y-0.5' : 'bg-emerald-300 text-black shadow-[4px_4px_0px_#000000] hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-[2px_2px_0px_#000000]'}`}
             >
               {copied ? (
@@ -411,7 +413,7 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
                         <div className="text-white">Generating AST rules via LLM...</div>
                         <div className="text-white/50 italic pl-4">→ App.jsx: Replaced request() with fetch()</div>
                         <div className="text-white/50 italic pl-4">→ utils/api.js: Replaced request() with fetch()</div>
-                        <div className="text-emerald-400 font-extrabold mt-2 text-[11px]">â 2 files modernized successfully.</div>
+                        <div className="text-emerald-400 font-extrabold mt-2 text-[11px]">✔ 2 files modernized successfully.</div>
                       </div>
                     </div>
 
@@ -464,7 +466,7 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
                     </div>
 
                     <span className="text-[9px] font-bold text-white/50 block mt-4 font-sans leading-relaxed">
-                      Our custom React Flow integration traverses Git histories to build visual trees, instantly revealing how a change in a deeply nested utility breaks your UI.
+                      Aeres reads the Git history of a function and draws who changed it, when and why, so you can see how a change in a small helper reached your UI.
                     </span>
                   </div>
                 )}
@@ -624,7 +626,7 @@ graph TD
             </div>
             <h3 className="font-display text-3xl md:text-4xl font-black text-white mb-4 group-hover:text-[#ff8ba7] transition-colors relative z-10">Project Health AI</h3>
             <p className="text-white/60 text-sm md:text-base font-semibold leading-relaxed font-sans max-w-md relative z-10">
-              Continuous monitoring and self-healing. When syntax exceptions or logical anomalies occur, the AI agent traces the traceback stack and applies patches directly into your local sandbox until the build passes.
+              When a run fails, ask the agent about the error. It reads the traceback and the code around it, then suggests a fix that you accept or reject. Nothing is changed without your approval.
             </p>
             {/* Decorative Ambient Bubble */}
             <div className="absolute -bottom-16 -right-16 w-80 h-80 bg-[#ff8ba7] rounded-full blur-[100px] opacity-30 group-hover:opacity-60 transition-opacity duration-700 pointer-events-none" />
@@ -680,7 +682,7 @@ graph TD
             </div>
             <h3 className="font-display text-2xl font-black text-white mb-2 group-hover:text-white transition-colors relative z-10">Causal Blame Maps</h3>
             <p className="text-white/60 text-sm font-semibold leading-relaxed font-sans max-w-lg relative z-10">
-              Visualize Git telemetry via React Flow. Trace regression chains back to the exact commit that introduced the bug across multiple files.
+              Draw the Git history of a function with D3. Follow a bug back to the commit that brought it in, across several files.
             </p>
             {/* Decorative Ambient Bubble */}
             <div className="absolute -bottom-16 -right-16 w-60 h-60 bg-white rounded-full blur-[80px] opacity-5 group-hover:opacity-20 transition-opacity duration-700 pointer-events-none" />
@@ -804,7 +806,7 @@ graph TD
                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                 </div>
                 <div className="bg-[#1b1c2b] border-[2px] border-[#2dd4bf]/40 rounded-2xl rounded-tl-none px-5 py-4 text-sm text-white/90 flex flex-col gap-3 w-full">
-                  <p>Users sign in through the login page, and the server checks each request. Here are the core files:</p>
+                  <p>Users sign in on the website, and the IDE gets their login through an aeres:// link. The local backend only answers requests that carry the session token of this app. Here are the core files:</p>
                   
                   {/* File Ref 1 */}
                   <div className="bg-[#09090e] border-[2px] border-white/10 rounded-lg p-3 flex items-center gap-3 cursor-pointer hover:border-[#2dd4bf] transition-colors">
@@ -819,8 +821,8 @@ graph TD
                   <div className="bg-[#09090e] border-[2px] border-white/10 rounded-lg p-3 flex items-center gap-3 cursor-pointer hover:border-[#c084fc] transition-colors">
                     <svg className="w-5 h-5 text-[#c084fc]" fill="currentColor" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
                     <div>
-                      <div className="text-xs font-bold text-[#c084fc] hover:underline">dependencies.py</div>
-                      <div className="text-[10px] text-white/40 font-mono mt-0.5">apps/python-backend/app/api/</div>
+                      <div className="text-xs font-bold text-[#c084fc] hover:underline">access.py</div>
+                      <div className="text-[10px] text-white/40 font-mono mt-0.5">apps/python-backend/app/core/</div>
                     </div>
                   </div>
 
@@ -887,7 +889,7 @@ graph TD
                 <tr className="hover:bg-white/2 transition">
                   <td className="p-4 border-r border-black/10 font-mono text-white text-left">Git Regression Tracking</td>
                   <td className="p-4 border-r border-black/10 text-center text-emerald-400 font-extrabold bg-emerald-500/5">
-                    Visual Causal Blame Maps rendered via React Flow
+                    Causal Blame Maps drawn with D3 and dagre
                   </td>
                   <td className="p-4 text-center text-white/50">
                     Endless scrolling through terminal git log output

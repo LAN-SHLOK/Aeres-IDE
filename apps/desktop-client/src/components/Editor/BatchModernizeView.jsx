@@ -132,10 +132,10 @@ export default function BatchModernizeView() {
       {/* Left Sidebar - Files List */}
       <div className="w-64 shrink-0 border-r border-aeres-border bg-aeres-surface flex flex-col h-full">
         <div className="p-3 border-b border-aeres-border bg-black/10">
-          <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1 flex items-center gap-1.5">
+          <h3 className="text-xs font-bold text-white mb-1 flex items-center gap-1.5">
             <span className="text-aeres-violet">⚡</span> Batch Modernize
           </h3>
-          <p className={batchState.depName ? 'text-[11px] text-aeres-muted' : 'hidden'}>Dep: <span className="font-mono text-aeres-blue">{batchState.depName}</span></p>
+          <p className={batchState.depName ? 'text-[12px] text-aeres-muted' : 'hidden'}>Dep: <span className="font-mono text-aeres-accent">{batchState.depName}</span></p>
         </div>
         
         <div className="flex-1 overflow-y-auto">
@@ -159,7 +159,7 @@ export default function BatchModernizeView() {
               >
                 <div className="shrink-0 flex items-center justify-center w-4 h-4">
                   {isPending && <PlayCircle size={12} className="text-aeres-muted" />}
-                  {isModernizing && <Loader2 size={12} className="text-aeres-blue animate-spin" />}
+                  {isModernizing && <Loader2 size={12} className="text-aeres-accent animate-spin" />}
                   {isReview && <FileCode2 size={12} className="text-amber-400" />}
                   {isAccepted && <CheckCircle2 size={12} className="text-green-500" />}
                   {isRejected && <XCircle size={12} className="text-red-500" />}
@@ -170,7 +170,7 @@ export default function BatchModernizeView() {
                   <div className={`text-[12px] truncate font-mono ${isActive ? 'text-white' : 'text-slate-300'}`}>
                     {file.path.split(/[\\/]/).pop()}
                   </div>
-                  <div className="text-[11px] text-aeres-muted truncate">
+                  <div className="text-[12px] text-aeres-muted truncate">
                     {file.status.toUpperCase()}
                   </div>
                 </div>
@@ -187,16 +187,16 @@ export default function BatchModernizeView() {
                    await uninstallPackage(batchState.depName)
                    cancelBatch()
                  }} 
-                 className="w-full py-1.5 text-[11px] font-bold text-white bg-red-500/80 hover:bg-red-500 rounded transition flex items-center justify-center gap-1.5"
+                 className="w-full py-1.5 text-[12px] font-bold text-white bg-red-500/80 hover:bg-red-500 rounded transition flex items-center justify-center gap-1.5"
                >
                  Uninstall '{batchState.depName}' & Close
                </button>}
-               <button onClick={cancelBatch} className="w-full py-1.5 text-[11px] font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded transition">
+               <button onClick={cancelBatch} className="w-full py-1.5 text-[12px] font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded transition">
                  Keep & Close
                </button>
              </>
            ) : (
-             <button onClick={cancelBatch} className="w-full py-1.5 text-[11px] font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded transition">
+             <button onClick={cancelBatch} className="w-full py-1.5 text-[12px] font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded transition">
                Cancel Batch
              </button>
            )}
@@ -204,7 +204,7 @@ export default function BatchModernizeView() {
       </div>
 
       {/* Main Diff Area */}
-      <div className="flex-1 flex flex-col min-w-0 bg-[#1e1e1e]">
+      <div className="flex-1 flex flex-col min-w-0 bg-aeres-surface">
         {/* Top Header */}
         <div className="h-10 border-b border-aeres-border bg-aeres-surface flex items-center justify-between px-4 shrink-0 shadow-sm z-10">
            <div className="text-xs font-mono text-slate-300 truncate">
@@ -223,7 +223,7 @@ export default function BatchModernizeView() {
            )}
            {currentFile && currentFile.status === 'accepted' && <span className="text-[12px] font-bold text-green-500 flex items-center gap-1"><CheckCircle2 size={12}/> ACCEPTED</span>}
            {currentFile && currentFile.status === 'rejected' && <span className="text-[12px] font-bold text-red-500 flex items-center gap-1"><XCircle size={12}/> REJECTED</span>}
-           {currentFile && currentFile.status === 'unchanged' && <span className="text-[12px] font-bold text-slate-400 flex items-center gap-1"><CheckCircle2 size={12}/> NO CHANGES NEEDED</span>}
+           {currentFile && currentFile.status === 'unchanged' && <span className="text-[12px] font-bold text-slate-400 flex items-center gap-1"><CheckCircle2 size={12}/> No changes needed</span>}
         </div>
 
         {/* Diff Editor */}
@@ -234,7 +234,7 @@ export default function BatchModernizeView() {
               original={currentFile.originalCode || ''}
               modified={currentFile.fixedCode || currentFile.originalCode || ''}
               language={currentFile.path.split('.').pop() === 'js' || currentFile.path.split('.').pop() === 'jsx' ? 'javascript' : currentFile.path.split('.').pop() === 'py' ? 'python' : 'typescript'}
-              theme={theme?.includes('light') ? 'vs' : 'vs-dark'}
+              theme={theme?.includes('light') || theme === 'cutie-paper' ? 'vs' : 'vs-dark'}
               options={{
                 readOnly: true,
                 minimap: { enabled: false },
@@ -254,7 +254,7 @@ export default function BatchModernizeView() {
             <div className="absolute inset-0 flex flex-col items-center justify-center text-red-500">
                <AlertTriangle size={32} className="mb-2 opacity-50" />
                <p className="text-xs font-bold">Failed to process file</p>
-               <p className="text-[11px] mt-1 text-red-400/70 max-w-sm text-center">{currentFile.errorMsg}</p>
+               <p className="text-[12px] mt-1 text-red-400/70 max-w-sm text-center">{currentFile.errorMsg}</p>
             </div>
           ) : (
              <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-xs">
@@ -267,7 +267,7 @@ export default function BatchModernizeView() {
             <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px] flex flex-col items-center justify-center z-20 pointer-events-none">
                <Loader2 size={32} className="text-aeres-violet animate-spin mb-3" />
                <p className="text-sm font-bold text-white shadow-black drop-shadow-md">AI Modernizing Code...</p>
-               <p className="text-[11px] text-slate-300 mt-1 shadow-black drop-shadow-md">Analyzing AST & applying migrations</p>
+               <p className="text-[12px] text-slate-300 mt-1 shadow-black drop-shadow-md">Analyzing AST & applying migrations</p>
             </div>
           )}
         </div>

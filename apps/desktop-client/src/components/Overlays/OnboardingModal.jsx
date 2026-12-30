@@ -1,24 +1,21 @@
-import { Bot } from 'lucide-react'
 import AiSettings from './AiSettings.jsx'
 
 /** First start: choose the AI. The rest of the IDE also works without one. */
 export default function OnboardingModal({ onComplete }) {
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm">
-      <div role="dialog" aria-label="Welcome to Aeres IDE" className="max-h-full w-full max-w-xl overflow-y-auto rounded-2xl border border-pink-500/20 bg-[#1e1e2e] shadow-2xl">
-        <div className="flex items-center gap-5 border-b border-pink-500/10 bg-gradient-to-r from-pink-500/20 to-purple-500/20 p-6">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-400 to-purple-500">
-            <Bot className="h-7 w-7 text-white" />
-          </div>
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-6">
+      <div role="dialog" aria-modal="true" aria-labelledby="onboarding-title" className="aeres-ink-card max-h-full w-full max-w-xl overflow-y-auto bg-aeres-surface">
+        <div className="flex items-center gap-4 border-b-2 border-aeres-ink bg-aeres-pink px-6 py-4 text-black">
+          <img src="/logo.png" alt="" width="44" height="44" />
           <div>
-            <h2 className="mb-1 text-xl font-bold text-white">Welcome to Aeres IDE</h2>
-            <p className="text-sm text-pink-100/70">Choose the AI for chat, agent and code suggestions. You can change it later in Settings.</p>
+            <h2 id="onboarding-title" className="font-display mb-0.5 text-[20px] font-bold">Welcome to Aeres</h2>
+            <p className="text-[14px] font-medium">Choose the AI for chat, the agent and code suggestions. You can change it later in Settings.</p>
           </div>
         </div>
         <div className="p-6"><AiSettings /></div>
-        <div className="flex items-center justify-end gap-3 border-t border-pink-500/10 p-6">
-          <button type="button" onClick={onComplete} className="px-4 py-2.5 text-sm text-pink-100/70 hover:text-white">Skip, I do not need AI now</button>
-          <button type="button" onClick={onComplete} className="rounded-xl bg-gradient-to-r from-pink-500 to-purple-500 px-6 py-2.5 text-sm font-semibold text-white">Start coding</button>
+        <div className="flex items-center justify-end gap-3 border-t-2 border-dashed border-aeres-border px-6 py-4">
+          <button type="button" onClick={onComplete} className="aeres-btn-quiet">Skip, no AI for now</button>
+          <button type="button" onClick={onComplete} className="btn-aeres bg-aeres-violet min-h-[36px] px-5 text-[14px]">Start coding</button>
         </div>
       </div>
     </div>

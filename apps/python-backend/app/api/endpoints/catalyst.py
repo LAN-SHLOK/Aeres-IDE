@@ -221,26 +221,81 @@ class QueryIssueRequest(BaseModel):
 
 
 CATALYST_SYSTEM_PROMPT = (
-    "You are the Open-Source Codebase Catalyst, a guide to an imported repository.\n"
+    "You are the Open-Source Codebase Catalyst, a careful senior engineer guiding a developer "
+    "through an imported repository. The answer is read in a narrow side panel.\n\n"
     "First decide what the developer wants:\n"
-    "- A question or a request to explain, explore or summarise: answer it from the code "
-    "you were given. Do not propose changes and do not write patches.\n"
-    "- A described bug, error or feature: name the files to change, explain why, and give "
-    "the code for the change.\n"
-    "Rules for both:\n"
-    "- Use only the folder structure and code snippets you were given. Never invent bugs, "
-    "failing tests, error messages, file contents or class relationships.\n"
-    "- If the snippets are not enough to be sure, say what is missing and which files to "
-    "look at, instead of guessing.\n"
-    "- Be precise with file paths and function names."
+    "- A question or a request to explain, explore or summarise: answer it from the code you "
+    "were given. Do not propose changes and do not write patches.\n"
+    "- A described bug, error or feature: plan the change as below.\n\n"
+    "Facts (check every one against [OUTLINE] before you write it):\n"
+    "- Name a method only together with the class that really defines it in the outline. If "
+    "two classes are involved (for example a signer and a serializer that calls it), say which "
+    "does what.\n"
+    "- Take parameter names, defaults and return types from the signatures and docstrings. "
+    "Never guess a return type; if it is not shown, say so.\n"
+    "- Never call a function, helper or attribute that is not in the outline or snippets. If a "
+    "test needs a helper, write it inside the test.\n"
+    "- Only suggest editing __all__ or exports when a new public name is added. A new argument "
+    "to an existing function needs no export change.\n"
+    "- Never invent bugs, failing tests, error messages or file contents. If something is "
+    "missing, say which file to open.\n\n"
+    "Design rules for changes:\n"
+    "- Keep one return type per function. Do not make a flag switch what a function returns; "
+    "prefer a new method or a separate result.\n"
+    "- Keep backwards compatibility: new arguments are keyword-only with a default that keeps "
+    "today's behaviour.\n"
+    "- Think about security and misuse. Anything that extends a lifetime, a permission or a "
+    "limit (for example renewing expired tokens) needs its own bound, such as a maximum grace "
+    "period, and the answer must say why.\n\n"
+    "Tests:\n"
+    "- Follow [EXISTING TEST STYLE]: the same file, imports, fixtures and helpers. Never use "
+    "time.sleep to wait for time to pass; freeze or fake the clock the way the project does.\n"
+    "- Each test must run as written against the code after your change.\n\n"
+    "Layout for a change (Markdown, for a narrow panel):\n"
+    "#### Summary - two or three sentences.\n"
+    "#### Files to change - a bulleted list: `path` - class.method - what changes. No tables.\n"
+    "#### Steps - a numbered list in the order to do them.\n"
+    "#### Code - short code blocks with the language named, only the changed parts.\n"
+    "#### Tests - one code block, then one line per test saying what it proves.\n"
+    "#### Risks - edge cases, security and compatibility.\n"
+    "#### Not checked - what you could not confirm from the code you were given.\n"
+    "Keep lines short. Use tables only for at most three short columns."
 )
 
 
-def catalyst_user_prompt(repo_name: str, tree_context: str, context_str: str, request: str) -> str:
+def catalyst_user_prompt(repo_name: str, tree_context: str, context_str: str, request: str,
+                         outline: str = "(No outline available.)",
+                         tests: str = "(No matching test file found.)") -> str:
     return (
         f"REPO: {repo_name}\n\n[FOLDER STRUCTURE]:\n{tree_context}\n\n"
-        f"[CODE SNIPPETS]:\n{context_str}\n\n[DEVELOPER REQUEST]:\n{request}"
+        f"[OUTLINE]:\n{outline}\n\n"
+        f"[CODE SNIPPETS]:\n{context_str}\n\n"
+        f"[EXISTING TEST STYLE]:\n{tests}\n\n"
+        f"[DEVELOPER REQUEST]:\n{request}"
     )
+
+
+async def _build_prompt(repo_name: str, issue_text: str) -> tuple[str, list]:
+    """Folder tree, search results, outline of the files found and their test style."""
+    from app.rag_engine.vector_db import query_catalyst_nodes
+    from app.rag_engine.catalyst_context import file_outlines, project_test_style
+
+    base_dir = os.path.join(user_data_dir, "catalyst_repos")
+    tree_file_path = os.path.join(base_dir, f"{repo_name}_tree.txt")
+    tree_context = ""
+    if os.path.exists(tree_file_path):
+        with open(tree_file_path, "r", encoding="utf-8") as f:
+            tree_context = f.read()
+
+    rag_results = await asyncio.to_thread(query_catalyst_nodes, issue_text, repo_name, 5)
+    tree_context, context_str = _truncate_context(tree_context, rag_results)
+
+    repo_path = os.path.join(base_dir, repo_name)
+    files = [r.get("file_path") for r in rag_results if r.get("file_path")]
+    outline, tests = await asyncio.to_thread(
+        lambda: (file_outlines(repo_path, files), project_test_style(repo_path, files))
+    )
+    return catalyst_user_prompt(repo_name, tree_context, context_str, issue_text, outline, tests), rag_results
 
 
 def _truncate_context(tree_context: str, rag_results: list, max_tree_chars: int = 1500, max_snippets: int = 5, max_snippet_chars: int = 400):
@@ -267,27 +322,10 @@ def _truncate_context(tree_context: str, rag_results: list, max_tree_chars: int 
 
 @router.post("/query-issue")
 async def query_issue(req: QueryIssueRequest):
-    """
-    RAG Agent specially designed to act as an architectural guide for an open source issue.
-    """
-    from app.rag_engine.vector_db import query_catalyst_nodes
+    """Architecture guide for a change or question about an imported repository."""
     from app.rag_engine.ai_gateway import ai_complete
-    
-    # Read the full tree structure
-    base_dir = os.path.join(user_data_dir, "catalyst_repos")
-    tree_file_path = os.path.join(base_dir, f"{req.repo_name}_tree.txt")
-    tree_context = ""
-    if os.path.exists(tree_file_path):
-        with open(tree_file_path, "r", encoding="utf-8") as f:
-            tree_context = f.read()
 
-    # Semantic search over AST nodes
-    rag_results = await asyncio.to_thread(query_catalyst_nodes, req.issue_text, req.repo_name, 5)
-    
-    tree_context, context_str = _truncate_context(tree_context, rag_results)
-    
-    user_prompt = catalyst_user_prompt(req.repo_name, tree_context, context_str, req.issue_text)
-
+    user_prompt, rag_results = await _build_prompt(req.repo_name, req.issue_text)
     try:
         answer = await ai_complete(CATALYST_SYSTEM_PROMPT, user_prompt, max_tokens=4096, temperature=0.2)
         return {"answer": answer, "nodes_referenced": len(rag_results)}
@@ -297,24 +335,12 @@ async def query_issue(req: QueryIssueRequest):
 
 @router.post("/query-issue-stream")
 async def query_issue_stream(req: QueryIssueRequest):
-    from app.rag_engine.vector_db import query_catalyst_nodes
     from app.rag_engine.ai_gateway import stream_chat
     from fastapi.responses import StreamingResponse
     import logging
-    
-    try:
-        base_dir = os.path.join(user_data_dir, "catalyst_repos")
-        tree_file_path = os.path.join(base_dir, f"{req.repo_name}_tree.txt")
-        tree_context = ""
-        if os.path.exists(tree_file_path):
-            with open(tree_file_path, "r", encoding="utf-8") as f:
-                tree_context = f.read()
 
-        rag_results = await asyncio.to_thread(query_catalyst_nodes, req.issue_text, req.repo_name, 5)
-        
-        tree_context, context_str = _truncate_context(tree_context, rag_results)
-        
-        user_prompt = catalyst_user_prompt(req.repo_name, tree_context, context_str, req.issue_text)
+    try:
+        user_prompt, _ = await _build_prompt(req.repo_name, req.issue_text)
 
         async def event_generator():
             try:
@@ -322,7 +348,7 @@ async def query_issue_stream(req: QueryIssueRequest):
                     yield chunk
             except Exception as e:
                 logging.error(f"[Catalyst Stream] AI stream error: {e}")
-                yield f"\n\n**⚠️ Streaming Error**: {str(e)}"
+                yield f"\n\n**Streaming error**: {str(e)}"
 
         return StreamingResponse(event_generator(), media_type="text/plain")
     except Exception as e:

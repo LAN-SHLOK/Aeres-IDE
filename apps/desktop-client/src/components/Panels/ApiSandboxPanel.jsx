@@ -136,7 +136,7 @@ export default function ApiSandboxPanel() {
         <div className="flex flex-col w-1/2 border-r border-slate-800 bg-[#0a0a0f] overflow-y-auto custom-scrollbar p-4 gap-4">
           
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Request URL</label>
+            <label className="text-[12px] font-bold text-slate-500">Request URL</label>
             <div className="flex rounded-lg border border-slate-700/60 overflow-hidden bg-[#161622] shadow-inner focus-within:border-aeres-violet focus-within:ring-1 focus-within:ring-aeres-violet/30 transition-all">
               <select 
                 value={method} 
@@ -163,7 +163,7 @@ export default function ApiSandboxPanel() {
           </div>
 
           <div className="flex flex-col gap-1.5 mt-2">
-            <label className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Headers (JSON)</label>
+            <label className="text-[12px] font-bold text-slate-500">Headers (JSON)</label>
             <textarea 
               value={headers}
               onChange={(e) => setHeaders(e.target.value)}
@@ -173,7 +173,7 @@ export default function ApiSandboxPanel() {
           </div>
 
           <div className="flex flex-col gap-1.5 flex-1 min-h-[200px]">
-            <label className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Body (JSON)</label>
+            <label className="text-[12px] font-bold text-slate-500">Body (JSON)</label>
             <textarea 
               value={body}
               onChange={(e) => setBody(e.target.value)}
@@ -187,7 +187,7 @@ export default function ApiSandboxPanel() {
         {/* Right Side: Response */}
         <div className="flex flex-col w-1/2 bg-[#0d0e15] overflow-hidden">
           <div className="flex items-center justify-between px-4 py-2 border-b border-slate-800 bg-[#12131c]">
-            <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Response</span>
+            <span className="text-[12px] font-bold text-slate-500">Response</span>
             
             <div className="flex items-center gap-4 text-xs font-mono">
               {status && (
@@ -207,9 +207,9 @@ export default function ApiSandboxPanel() {
             {loading ? (
               <div className="flex h-full items-center justify-center">
                 <div className="flex gap-1">
-                  <div className="w-2 h-2 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <div className="w-2 h-2 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <div className="w-2 h-2 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '300ms' }} />
+                  <div className="w-2 h-2 rounded-full bg-aeres-violet " style={{ animationDelay: '0ms' }} />
+                  <div className="w-2 h-2 rounded-full bg-aeres-violet " style={{ animationDelay: '150ms' }} />
+                  <div className="w-2 h-2 rounded-full bg-aeres-violet " style={{ animationDelay: '300ms' }} />
                 </div>
               </div>
             ) : response ? (

@@ -188,7 +188,7 @@ Aeres-IDE/
 Install these **before** running the setup steps (open a new terminal afterward so `PATH` updates):
 
 - **Git** — [git-scm.com/downloads](https://git-scm.com/downloads)
-- **Node.js v18+** (with npm) — [nodejs.org](https://nodejs.org/)
+- **Node.js 20.19+ or 22.12+** (with npm; the build tools need it) — [nodejs.org](https://nodejs.org/)
 - **Python 3.11–3.13** — [python.org/downloads](https://www.python.org/downloads/) (*Windows: check "Add Python to PATH"*. On 3.14+, use [uv](https://docs.astral.sh/uv/) or `py -3.12`.)
 - **Rust & Cargo** — [rustup.rs](https://rustup.rs/) (or on Windows: `winget install --id Rustlang.Rustup -e`)
 - **Tauri OS requirements** — see [Tauri v2 Prerequisites](https://v2.tauri.app/start/prerequisites/):
@@ -197,9 +197,9 @@ Install these **before** running the setup steps (open a new terminal afterward 
   - *Linux:* WebKit/GTK dev packages for your distro
 - **API Keys:** a key of any supported AI service, for example a free one from [Groq](https://console.groq.com/keys) (not needed with Ollama), and [Clerk](https://dashboard.clerk.com/) (only for Web Portal login).
 
-Quick check (run in a new terminal):
+Quick check (run in a new terminal; works in Windows PowerShell too):
 ```bash
-git --version && node -v && npm -v && python --version && cargo --version && rustc --version
+git --version; node -v; npm -v; python --version; cargo --version; rustc --version
 ```
 
 ### Setup Instructions
@@ -210,7 +210,7 @@ git --version && node -v && npm -v && python --version && cargo --version && rus
    cd Aeres-IDE
    ```
 
-2. **Set up the Python backend**
+2. **Set up the Python backend** (the short way, on any system: `npm run setup`, which runs `npm install` too)
    ```powershell
    cd apps/python-backend
    python -m venv venv

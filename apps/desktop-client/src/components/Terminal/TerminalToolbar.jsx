@@ -11,7 +11,7 @@ export default function TerminalToolbar({ terminalId, onKill }) {
       <button
         type="button"
         onClick={handleClear}
-        className="rounded px-2 py-0.5 text-[11px] text-aeres-muted transition hover:text-aeres-text"
+        className="rounded px-2 py-0.5 text-[12px] text-aeres-muted transition hover:text-aeres-text"
         title="Clear"
       >
         Clear
@@ -19,7 +19,7 @@ export default function TerminalToolbar({ terminalId, onKill }) {
       <button
         type="button"
         onClick={onKill}
-        className="rounded px-2 py-0.5 text-[11px] text-aeres-muted transition hover:text-red-400"
+        className="rounded px-2 py-0.5 text-[12px] text-aeres-muted transition hover:text-red-400"
         title="Kill"
       >
         Kill

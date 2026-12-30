@@ -21,13 +21,13 @@ await build({
   stdin: {
     contents: `export { useStore, EDITOR_COVERING_VIEWS } from './src/store.js'
       export { errorText, reportError } from './src/utils/fileActions.js'
-      export { switchProject } from './src/utils/workspaceActions.js'`,
+      export { switchProject, openRecentFolder } from './src/utils/workspaceActions.js'`,
     resolveDir: join(import.meta.dirname, '..'),
   },
   bundle: true, format: 'esm', platform: 'browser', outfile, logLevel: 'error',
   loader: { '.css': 'empty' }, define: { 'import.meta.env': '{}' },
 })
-const { useStore, EDITOR_COVERING_VIEWS, errorText, reportError, switchProject } = await import(pathToFileURL(outfile))
+const { useStore, EDITOR_COVERING_VIEWS, errorText, reportError, switchProject, openRecentFolder } = await import(pathToFileURL(outfile))
 const store = () => useStore.getState()
 const tab = (path) => store().tabs.find((t) => t.path === path)
 
@@ -118,4 +118,34 @@ test('UI-31, UI-32: another folder starts clean, with new terminals there', asyn
   assert.equal(s.activeEnvironment, null)
   assert.deepEqual(s.terminals.map((t) => t.id), ['t1'])
   assert.equal(s.fileTree[0].name, 'new.py')
+})
+
+test('the welcome screen lists recent folders, newest first, without repeats', async () => {
+  useStore.setState({ recentFolders: [] })
+  for (const folder of ['C:/a', 'C:/b', 'C:/a', 'C:/c', 'C:/d', 'C:/e', 'C:/f']) await switchProject(folder)
+  assert.deepEqual(store().recentFolders, ['C:/f', 'C:/e', 'C:/d', 'C:/c', 'C:/a'])
+})
+
+test('a recent folder that was deleted is taken off the list and not opened', async () => {
+  useStore.setState({ recentFolders: ['C:/gone', 'C:/here'], rootPath: 'C:/here', toast: null })
+  globalThis.electron.fs.exists = async (path) => path !== 'C:/gone'
+  assert.equal(await openRecentFolder('C:/gone'), false)
+  assert.deepEqual(store().recentFolders, ['C:/here'])
+  assert.equal(store().rootPath, 'C:/here')
+  assert.match(store().toast.text, /no longer exists/)
+})
+
+test('Present mode makes text bigger in the light theme, and a second time puts everything back', () => {
+  useStore.setState({ theme: 'cutie-dark', presentMode: null, editorSettings: { ...store().editorSettings, fontSize: 14, zoomLevel: 0, minimap: true } })
+  store().togglePresentMode()
+  assert.equal(store().theme, 'cutie-paper')
+  assert.equal(store().editorSettings.fontSize, 20)
+  assert.equal(store().editorSettings.zoomLevel, 1)
+  assert.equal(store().editorSettings.minimap, false)
+  store().togglePresentMode()
+  assert.equal(store().theme, 'cutie-dark')
+  assert.equal(store().editorSettings.fontSize, 14)
+  assert.equal(store().editorSettings.zoomLevel, 0)
+  assert.equal(store().editorSettings.minimap, true)
+  assert.equal(store().presentMode, null)
 })

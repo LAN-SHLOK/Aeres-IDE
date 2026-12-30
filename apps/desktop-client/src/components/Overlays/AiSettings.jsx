@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { useStore } from '../../store.js'
 import { AI_PROVIDERS, providerOf } from '../../utils/aiProviders.js'
 
-const field = 'w-full max-w-sm bg-[#3c3c3c] text-white border border-[#3c3c3c] focus:border-[#007acc] rounded px-2 py-1.5 text-xs outline-none'
-const button = 'rounded bg-[#3c3c3c] px-3 py-1.5 text-xs text-white hover:bg-[#4c4c4c] disabled:opacity-50'
+const field = 'w-full max-w-sm bg-aeres-raised text-white border border-aeres-border focus:border-aeres-accent rounded px-2 py-1.5 text-xs outline-none'
+const button = 'rounded bg-aeres-raised px-3 py-1.5 text-xs text-white hover:bg-[#4c4c4c] disabled:opacity-50'
 
 /** Provider, key and models. Everything is saved at once. */
 export default function AiSettings() {
@@ -41,7 +41,7 @@ export default function AiSettings() {
 
   const modelField = (name, label, hint) => (
     <label className="block">
-      <span className="mb-1 block text-xs text-[#cccccc]">{label}</span>
+      <span className="mb-1 block text-xs text-aeres-text">{label}</span>
       <input className={field} list="ai-models" value={own[name] || ''} placeholder={hint} spellCheck={false} onChange={(e) => setOption(name, e.target.value)} />
     </label>
   )
@@ -49,28 +49,28 @@ export default function AiSettings() {
   return (
     <div className="space-y-4 text-left">
       <label className="block">
-        <span className="mb-1 block text-xs text-[#cccccc]">AI provider</span>
+        <span className="mb-1 block text-xs text-aeres-text">AI provider</span>
         <select className={field} value={provider.id} onChange={(e) => setAi({ ...ai, provider: e.target.value })}>
           {AI_PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
-        <span className="mt-1 block max-w-md text-[12px] leading-relaxed text-[#969696]">{provider.note}</span>
+        <span className="mt-1 block max-w-md text-[12px] leading-relaxed text-aeres-muted">{provider.note}</span>
       </label>
 
       {provider.editUrl && (
         <label className="block">
-          <span className="mb-1 block text-xs text-[#cccccc]">Address</span>
+          <span className="mb-1 block text-xs text-aeres-text">Address</span>
           <input className={field} value={own.url ?? provider.url} placeholder="https://.../v1" spellCheck={false} onChange={(e) => setOption('url', e.target.value)} />
         </label>
       )}
 
       {!provider.noKey && (
         <label className="block">
-          <span className="mb-1 block text-xs text-[#cccccc]">API key</span>
+          <span className="mb-1 block text-xs text-aeres-text">API key</span>
           <input
             type="password" className={field} value={key} autoComplete="off"
             onChange={(e) => { setKey(e.target.value); setResult(null); window.electron?.ai?.setKey(provider.id, e.target.value.trim()) }}
           />
-          <span className="mt-1 block text-[12px] text-[#969696]">
+          <span className="mt-1 block text-[12px] text-aeres-muted">
             Kept in the password store of your system, and sent only to this provider.{' '}
             {provider.keyPage && <button type="button" className="text-[#4daafc] hover:underline" onClick={() => window.electron?.fs?.openExternal(provider.keyPage)}>Get a key</button>}
           </span>
@@ -89,7 +89,7 @@ export default function AiSettings() {
         <button type="button" className={button} disabled={busy} onClick={() => check(() => window.electron.ai.test(), (res) => `It works. ${res.model} answered.`)}>Test</button>
       </div>
       <div role="status" className={`text-xs leading-relaxed ${result?.ok ? 'text-green-400' : 'text-red-400'}`}>
-        {busy ? <span className="text-[#969696]">Asking {provider.name}...</span> : result?.text}
+        {busy ? <span className="text-aeres-muted">Asking {provider.name}...</span> : result?.text}
       </div>
     </div>
   )

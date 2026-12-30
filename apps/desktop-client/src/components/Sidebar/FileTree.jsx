@@ -45,7 +45,7 @@ function ConfirmDeleteModal({ node, onConfirm, onCancel }) {
         <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-red-500/20 text-red-500 mb-4">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
         </div>
-        <h3 className="text-sm font-extrabold uppercase tracking-wider text-red-400 mb-2">Move to Recycle Bin?</h3>
+        <h3 className="text-sm font-extrabold text-red-400 mb-2">Move to Recycle Bin?</h3>
         <p className="text-xs text-slate-400 mb-6 leading-relaxed">
           <strong className="text-white font-mono break-all">{node.name}</strong> will be moved to the Recycle Bin. You can restore it from there.
         </p>
@@ -116,10 +116,10 @@ function TreeRow({
   return (
     <>
       <div
-        className={`group flex cursor-pointer items-center justify-between gap-1.5 px-3 py-[2px] text-[12px] transition-colors select-none ${
+        className={`group flex min-h-[24px] cursor-pointer items-center justify-between gap-1.5 px-3 py-[2px] text-[13px] transition-colors select-none ${
           isSelected 
-            ? 'bg-[#094771] text-white font-semibold' 
-            : 'hover:bg-[#2a2d2e] text-[#cccccc]'
+            ? 'bg-aeres-soft text-aeres-text font-semibold' 
+            : 'hover:bg-aeres-raised text-aeres-text'
         } ${!isDir && gitColor && !isSelected ? 'text-opacity-100' : ''}`}
         style={{ paddingLeft: 12 + depth * 8 }}
         onClick={() => {
@@ -147,7 +147,7 @@ function TreeRow({
                 {open ? <FolderOpen size={14} /> : <Folder size={14} />}
               </span>
             ) : theme === 'cyberpunk' ? (
-              <span className="shrink-0 text-[#ff007f] font-black font-mono text-[11px] w-4 h-4 inline-flex items-center justify-center" style={{ textShadow: `0 0 5px #ff007f` }}>{open ? '[-]' : '[+]'}</span>
+              <span className="shrink-0 text-[#ff007f] font-black font-mono text-[12px] w-4 h-4 inline-flex items-center justify-center" style={{ textShadow: `0 0 5px #ff007f` }}>{open ? '[-]' : '[+]'}</span>
             ) : (
               <span className="shrink-0 transition-transform duration-100" style={{ transform: open ? 'rotate(90deg)' : 'none' }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="opacity-60"><polyline points="9 18 15 12 9 6"/></svg>
@@ -189,7 +189,7 @@ function TreeRow({
         )}
 
         {!isDir && gitColor && (
-          <span className="text-[11px] font-bold opacity-80" style={{ color: gitColor }}>
+          <span className="text-[12px] font-bold opacity-80" style={{ color: gitColor }}>
             {gitFile.x === '?' ? 'U' : gitFile.x || gitFile.y}
           </span>
         )}
@@ -387,7 +387,7 @@ function FileContextMenu({
         onContextMenu={(e) => { e.preventDefault(); onClose(); }} 
       />
       <div
-        className="fixed z-[999] w-56 bg-[#161622]/95 backdrop-blur-md border border-[#2b2b3a] rounded-lg shadow-2xl p-1 text-[12px] text-[#cccccc] font-medium select-none animate-in fade-in zoom-in-95 duration-100 max-h-[80vh] overflow-y-auto scrollbar-hide"
+        className="fixed z-[999] w-56 bg-[#161622]/95 backdrop-blur-md border border-[#2b2b3a] rounded-lg shadow-2xl p-1 text-[12px] text-aeres-text font-medium select-none animate-in fade-in zoom-in-95 duration-100 max-h-[80vh] overflow-y-auto scrollbar-hide"
         style={{ top: adjustedY, left: adjustedX }}
       >
         <button onClick={triggerCreateFile} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between font-semibold text-violet-400">
@@ -403,7 +403,7 @@ function FileContextMenu({
           <>
             <button onClick={handleOpenLiveServer} className="w-full text-left px-2.5 py-1.5 hover:bg-[#3b3b54] hover:text-white rounded transition-colors flex items-center justify-between">
               <span className="text-violet-400 font-bold">Open with Live Server</span>
-              <span className="text-[11px] opacity-40">Alt+L</span>
+              <span className="text-[12px] opacity-40">Alt+L</span>
             </button>
             <div className="my-1 border-t border-[#2b2b3a]/50" />
           </>
@@ -745,13 +745,13 @@ export default function FileTree() {
     <div className="flex h-full flex-col select-none relative">
       {/* Root Folder Section */}
       <div 
-        className="group flex h-7 items-center gap-1.5 px-1 bg-[#1e1e1e] hover:bg-white/5 cursor-pointer select-none border-b border-white/[0.03]"
+        className="group flex h-7 items-center gap-1.5 px-1 bg-aeres-surface hover:bg-white/5 cursor-pointer select-none border-b border-white/[0.03]"
       >
         <div className="flex flex-1 items-center gap-1.5 overflow-hidden" onClick={() => setExplorerOpen(!explorerOpen)}>
           <span className="transition-transform duration-100" style={{ transform: explorerOpen ? 'none' : 'rotate(-90deg)' }}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="opacity-80"><polyline points="6 9 12 15 18 9"/></svg>
           </span>
-          <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400 truncate">
+          <span className="text-[12px] font-bold text-slate-400 truncate">
             {rootPath ? rootPath.split(/[/\\]/).pop() : 'No Project'}
           </span>
         </div>
@@ -795,13 +795,13 @@ export default function FileTree() {
             </div>
           ) : !fileTree ? (
             <div className="flex flex-col gap-4 p-6">
-               <p className="text-[13px] text-aeres-muted leading-relaxed font-semibold">You have not yet opened a folder.</p>
+               <p className="text-[13px] text-aeres-muted leading-relaxed font-semibold">No folder is open yet. Open one to see its files here.</p>
               <button
                 type="button"
                 onClick={handleOpen}
-                className="w-full bg-[#007acc] hover:bg-[#0062a3] text-white py-1.5 text-[13px] rounded transition-colors font-bold"
+                className="btn-aeres bg-aeres-violet w-full min-h-[34px] text-[13px]"
               >
-                Open Folder
+                Open folder
               </button>
             </div>
           ) : (

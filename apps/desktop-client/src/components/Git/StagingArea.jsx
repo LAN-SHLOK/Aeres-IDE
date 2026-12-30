@@ -7,7 +7,7 @@ export default function StagingArea({ file, onUnstage, onDiff }) {
     >
       <div className="flex flex-col min-w-0 flex-1">
         <span className="text-xs text-green-400 font-medium truncate">{name}</span>
-        <span className="text-[11px] text-aeres-muted truncate opacity-80">{file.path}</span>
+        <span className="text-[12px] text-aeres-muted truncate opacity-80">{file.path}</span>
       </div>
       <button 
         onClick={(e) => { e.stopPropagation(); onUnstage && onUnstage(file.path); }}

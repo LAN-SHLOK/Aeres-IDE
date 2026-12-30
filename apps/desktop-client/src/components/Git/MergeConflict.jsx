@@ -1,6 +1,6 @@
 import { AlertTriangle } from 'lucide-react'
 
-const button = 'rounded border border-amber-500/30 px-1.5 py-0.5 text-[11px] text-amber-200 hover:bg-amber-500/20 transition'
+const button = 'rounded border border-amber-500/30 px-1.5 py-0.5 text-[12px] text-amber-200 hover:bg-amber-500/20 transition'
 
 /** Files that Git could not merge by itself. */
 export default function MergeConflict({ files, merging, onOpen, onResolve, onAbort }) {
@@ -12,7 +12,7 @@ export default function MergeConflict({ files, merging, onOpen, onResolve, onAbo
         <span className="flex-1">{files.length ? `Merge conflicts (${files.length})` : 'All conflicts are resolved'}</span>
         {merging && <button type="button" className={button} onClick={onAbort}>Cancel merge</button>}
       </div>
-      <p className="my-1.5 text-[11px] opacity-80">
+      <p className="my-1.5 text-[12px] opacity-80">
         {files.length
           ? 'Open a file and choose what to keep above each conflict, or keep one whole version here.'
           : 'Write a message and commit to finish the merge.'}

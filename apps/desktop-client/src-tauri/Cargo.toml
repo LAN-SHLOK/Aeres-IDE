@@ -1,8 +1,8 @@
 [package]
-name = "app"
+name = "aeres-ide"
 version = "0.1.2"
-description = "A Tauri App"
-authors = ["you"]
+description = "Aeres IDE desktop app"
+authors = ["Aeres team"]
 license = ""
 repository = ""
 edition = "2021"

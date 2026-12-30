@@ -165,9 +165,9 @@ function DepDetailPanel({ dep, onClose }) {
       <div className="flex justify-between items-start p-3 border-b border-slate-800/50">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-[11px]">{statusInfo.icon}</span>
+            <span className="text-[12px]">{statusInfo.icon}</span>
             <h4 className="text-xs font-bold text-white truncate">{dep.name}</h4>
-            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+            <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold ${
               dep.status === 'critical' ? 'bg-red-500/20 text-red-400' :
               dep.status === 'abandoned' ? 'bg-amber-500/20 text-amber-400' :
               dep.status === 'outdated' ? 'bg-blue-500/20 text-blue-400' :
@@ -176,7 +176,7 @@ function DepDetailPanel({ dep, onClose }) {
               'bg-green-500/20 text-green-400'
             }`}>{statusInfo.label}</span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">{ECOSYSTEMS[dep.ecosystem]} • <Versions dep={dep} /></p>
+          <p className="text-[12px] text-slate-500 mt-0.5">{ECOSYSTEMS[dep.ecosystem]} • <Versions dep={dep} /></p>
         </div>
         <button aria-label="Close" title="Close" onClick={onClose} className="text-slate-500 hover:text-white p-1">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -186,12 +186,12 @@ function DepDetailPanel({ dep, onClose }) {
       {/* Summary */}
       {dep.summary && (
         <div className="px-3 py-2 border-b border-slate-800/30">
-          <p className="text-[11px] text-slate-400 italic">{dep.summary}</p>
+          <p className="text-[12px] text-slate-400 italic">{dep.summary}</p>
         </div>
       )}
 
       {(dep.note || dep.isStale) && (
-        <div className="mx-3 mt-2 p-2 text-[11px] text-slate-300 bg-slate-900/60 border border-slate-700/40 rounded">
+        <div className="mx-3 mt-2 p-2 text-[12px] text-slate-300 bg-slate-900/60 border border-slate-700/40 rounded">
           {dep.note || `No new version for ${Math.floor(dep.daysSincePublish / 365)} years. It may still work well, but problems may not be fixed.`}
         </div>
       )}
@@ -199,16 +199,16 @@ function DepDetailPanel({ dep, onClose }) {
       {/* Deprecation Warning */}
       {dep.deprecated && dep.deprecationMsg && (
         <div className="mx-3 mt-2 p-2 bg-amber-950/30 border border-amber-500/20 rounded">
-          <div className="text-[11px] font-bold text-amber-400 uppercase mb-1 flex items-center gap-1">
+          <div className="text-[12px] font-bold text-amber-400 mb-1 flex items-center gap-1">
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             Deprecated
           </div>
-          <p className="text-[11px] text-amber-200/80">{dep.deprecationMsg}</p>
+          <p className="text-[12px] text-amber-200/80">{dep.deprecationMsg}</p>
         </div>
       )}
 
       {dep.securityCheckFailed && (
-        <div className="mx-3 mt-2 p-2 text-[11px] text-amber-200/80 bg-amber-950/30 border border-amber-500/20 rounded">
+        <div className="mx-3 mt-2 p-2 text-[12px] text-amber-200/80 bg-amber-950/30 border border-amber-500/20 rounded">
           The security check failed, so this package may have known problems. Check your internet connection and scan again.
         </div>
       )}
@@ -216,28 +216,28 @@ function DepDetailPanel({ dep, onClose }) {
       {/* CVEs */}
       {dep.cves?.length > 0 && (
         <div className="mx-3 mt-2">
-          <div className="text-[11px] font-bold text-red-400 uppercase mb-1">{dep.cves.length} known vulnerabilities in {dep.current}</div>
+          <div className="text-[12px] font-bold text-red-400 mb-1">{dep.cves.length} known vulnerabilities in {dep.current}</div>
           {dep.cves.slice(0, 10).map(c => (
-            <div key={c.id} className="text-[11px] text-red-200/80 bg-red-900/20 p-1.5 mb-1 border border-red-900/30 rounded">
+            <div key={c.id} className="text-[12px] text-red-200/80 bg-red-900/20 p-1.5 mb-1 border border-red-900/30 rounded">
               <b>{c.id}</b>{c.summary && `: ${c.summary}`}
             </div>
           ))}
-          {dep.cves.length > 10 && <div className="text-[11px] text-slate-400">and {dep.cves.length - 10} more</div>}
+          {dep.cves.length > 10 && <div className="text-[12px] text-slate-400">and {dep.cves.length - 10} more</div>}
         </div>
       )}
 
       {/* Breaking Changes - Auto-fetched */}
       {(fetchingNotes || breakingChanges.length > 0) && (
         <div className="mx-3 mt-2">
-          <div className="text-[11px] font-bold text-orange-400 uppercase mb-1 flex items-center gap-1">
+          <div className="text-[12px] font-bold text-orange-400 mb-1 flex items-center gap-1">
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
             Breaking changes
           </div>
           {fetchingNotes ? (
-            <div className="text-[11px] text-slate-500 italic py-1 animate-pulse">Looking for breaking changes...</div>
+            <div className="text-[12px] text-slate-500 italic py-1 animate-pulse">Looking for breaking changes...</div>
           ) : (
             breakingChanges.map((bc, i) => (
-              <div key={i} className="text-[11px] text-orange-200/80 bg-orange-950/20 p-1.5 mb-1 border border-orange-900/30 rounded">
+              <div key={i} className="text-[12px] text-orange-200/80 bg-orange-950/20 p-1.5 mb-1 border border-orange-900/30 rounded">
                 {bc}
               </div>
             ))
@@ -248,35 +248,35 @@ function DepDetailPanel({ dep, onClose }) {
       {/* Migration Notes - Auto-fetched from GitHub */}
       {(fetchingNotes || migrationNotes) && (
         <div className="mx-3 mt-2">
-          <div className="text-[11px] font-bold text-[#7C3AED] uppercase mb-1 flex items-center gap-1">
+          <div className="text-[12px] font-bold text-[#7C3AED] mb-1 flex items-center gap-1">
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
             What changed
           </div>
           {fetchingNotes ? (
-            <div className="text-[11px] text-slate-500 italic py-1 animate-pulse">Loading the release notes...</div>
+            <div className="text-[12px] text-slate-500 italic py-1 animate-pulse">Loading the release notes...</div>
           ) : (
-            <div className="text-[11px] text-slate-300 bg-slate-900/60 p-2 border border-slate-700/30 rounded whitespace-pre-wrap break-words max-h-40 overflow-y-auto font-mono leading-relaxed">
+            <div className="text-[12px] text-slate-300 bg-slate-900/60 p-2 border border-slate-700/30 rounded whitespace-pre-wrap break-words max-h-40 overflow-y-auto font-mono leading-relaxed">
               {migrationNotes}
             </div>
           )}
         </div>
       )}
 
-      {notesMessage && <div className="mx-3 mt-2 text-[11px] text-slate-400">{notesMessage}</div>}
+      {notesMessage && <div className="mx-3 mt-2 text-[12px] text-slate-400">{notesMessage}</div>}
 
       {/* Stats Grid */}
       <div className="grid grid-cols-3 gap-1.5 mx-3 mt-2">
         <div className="p-1.5 bg-slate-900/40 rounded border border-slate-800/50">
-          <div className="text-[10px] text-slate-600 uppercase">License</div>
-          <div className="text-[11px] text-slate-300 font-bold truncate">{dep.license || 'Unknown'}</div>
+          <div className="text-[11px] text-slate-600 ">License</div>
+          <div className="text-[12px] text-slate-300 font-bold truncate">{dep.license || 'Unknown'}</div>
         </div>
         <div className="p-1.5 bg-slate-900/40 rounded border border-slate-800/50">
-          <div className="text-[10px] text-slate-600 uppercase">Checked version</div>
-          <div className="text-[11px] text-slate-300 font-bold">{VERSION_SOURCES[dep.source] || 'None'}</div>
+          <div className="text-[11px] text-slate-600 ">Checked version</div>
+          <div className="text-[12px] text-slate-300 font-bold">{VERSION_SOURCES[dep.source] || 'None'}</div>
         </div>
         <div className="p-1.5 bg-slate-900/40 rounded border border-slate-800/50">
-          <div className="text-[10px] text-slate-600 uppercase">Last Publish</div>
-          <div className="text-[11px] text-slate-300 font-bold">
+          <div className="text-[11px] text-slate-600 ">Last Publish</div>
+          <div className="text-[12px] text-slate-300 font-bold">
             {dep.daysSincePublish ? `${dep.daysSincePublish}d ago` : 'N/A'}
           </div>
         </div>
@@ -286,7 +286,7 @@ function DepDetailPanel({ dep, onClose }) {
       <div className="flex flex-wrap gap-1.5 mx-3 mt-2 mb-3">
         {dep.changelogUrl && (
           <a href={dep.changelogUrl} target="_blank" rel="noopener"
-            className="flex items-center gap-1 px-2 py-1 bg-slate-800/60 border border-slate-700/40 rounded text-[11px] text-slate-400 hover:text-white hover:bg-slate-700/60 transition-all"
+            className="flex items-center gap-1 px-2 py-1 bg-slate-800/60 border border-slate-700/40 rounded text-[12px] text-slate-400 hover:text-white hover:bg-slate-700/60 transition-all"
           >
             <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
             Changelog
@@ -294,7 +294,7 @@ function DepDetailPanel({ dep, onClose }) {
         )}
         {dep.repoUrl && (
           <a href={dep.repoUrl} target="_blank" rel="noopener"
-            className="flex items-center gap-1 px-2 py-1 bg-slate-800/60 border border-slate-700/40 rounded text-[11px] text-slate-400 hover:text-white hover:bg-slate-700/60 transition-all"
+            className="flex items-center gap-1 px-2 py-1 bg-slate-800/60 border border-slate-700/40 rounded text-[12px] text-slate-400 hover:text-white hover:bg-slate-700/60 transition-all"
           >
             <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
             Repository
@@ -302,7 +302,7 @@ function DepDetailPanel({ dep, onClose }) {
         )}
         {dep.docsUrl && (
           <a href={dep.docsUrl} target="_blank" rel="noopener"
-            className="flex items-center gap-1 px-2 py-1 bg-slate-800/60 border border-slate-700/40 rounded text-[11px] text-slate-400 hover:text-white hover:bg-slate-700/60 transition-all"
+            className="flex items-center gap-1 px-2 py-1 bg-slate-800/60 border border-slate-700/40 rounded text-[12px] text-slate-400 hover:text-white hover:bg-slate-700/60 transition-all"
           >
             <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
             Docs
@@ -310,7 +310,7 @@ function DepDetailPanel({ dep, onClose }) {
         )}
         {dep.homepage && !dep.homepage.includes('github.com') && (
           <a href={dep.homepage} target="_blank" rel="noopener"
-            className="flex items-center gap-1 px-2 py-1 bg-slate-800/60 border border-slate-700/40 rounded text-[11px] text-slate-400 hover:text-white hover:bg-slate-700/60 transition-all"
+            className="flex items-center gap-1 px-2 py-1 bg-slate-800/60 border border-slate-700/40 rounded text-[12px] text-slate-400 hover:text-white hover:bg-slate-700/60 transition-all"
           >
             <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
             Homepage
@@ -321,18 +321,18 @@ function DepDetailPanel({ dep, onClose }) {
       {/* Codebase Usages */}
       {dep.status !== 'healthy' && (
         <div className="mx-3 mt-1 mb-3 p-2 bg-slate-900/50 border border-slate-700/50 rounded-lg">
-          <div className="text-[11px] font-bold text-slate-300 uppercase mb-1.5 flex items-center gap-1">
+          <div className="text-[12px] font-bold text-slate-300 mb-1.5 flex items-center gap-1">
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
             Codebase Usages
           </div>
           
           {searchingUsages ? (
-            <div className="text-[11px] text-slate-500 py-1 italic animate-pulse">Scanning project for package references...</div>
+            <div className="text-[12px] text-slate-500 py-1 italic animate-pulse">Scanning project for package references...</div>
           ) : usages.length === 0 ? (
-            <div className="text-[11px] text-slate-500 py-1 italic">No active codebase usages found for '{dep.name}'.</div>
+            <div className="text-[12px] text-slate-500 py-1 italic">No active codebase usages found for '{dep.name}'.</div>
           ) : (
             <div className="space-y-1.5 mt-1">
-              <div className="text-[11px] text-slate-400 mb-1">Found in {usages.length} file(s):</div>
+              <div className="text-[12px] text-slate-400 mb-1">Found in {usages.length} file(s):</div>
               <div className="flex flex-col gap-1 max-h-40 overflow-y-auto pr-1">
                 {usages.map((u) => {
                   const baseName = u.file.split(/[\\/]/).pop()
@@ -340,10 +340,10 @@ function DepDetailPanel({ dep, onClose }) {
                     <div 
                       key={u.file} 
                       onClick={() => handleOpenFile(u)}
-                      className="group flex justify-between items-center bg-slate-950/50 p-1.5 rounded border border-slate-800/60 text-[11px] hover:bg-slate-800/60 hover:border-slate-600/60 cursor-pointer transition-colors"
+                      className="group flex justify-between items-center bg-slate-950/50 p-1.5 rounded border border-slate-800/60 text-[12px] hover:bg-slate-800/60 hover:border-slate-600/60 cursor-pointer transition-colors"
                     >
                       <span className="text-slate-300 truncate font-mono flex-1 group-hover:text-white" title={u.file}>{baseName}</span>
-                      <span className="text-slate-500 font-mono ml-2 text-[10px] bg-slate-900 px-1 rounded border border-slate-800 flex-shrink-0 group-hover:bg-slate-800 group-hover:border-slate-600 group-hover:text-slate-300">
+                      <span className="text-slate-500 font-mono ml-2 text-[11px] bg-slate-900 px-1 rounded border border-slate-800 flex-shrink-0 group-hover:bg-slate-800 group-hover:border-slate-600 group-hover:text-slate-300">
                         Line: {u.lines.slice(0, 3).join(', ')}{u.lines.length > 3 ? ', ...' : ''}
                       </span>
                     </div>
@@ -363,7 +363,7 @@ function DepDetailPanel({ dep, onClose }) {
                     setBatchState({ depName: dep.name, files, currentIndex: 0 })
                     useStore.getState().setActiveSidebarTab('files')
                   }}
-                  className="w-full mt-2 py-1.5 bg-aeres-violet text-white text-[11px] font-bold rounded shadow-md hover:bg-aeres-violet/80 transition-colors flex items-center justify-center gap-1.5"
+                  className="w-full mt-2 py-1.5 bg-aeres-violet text-white text-[12px] font-bold rounded shadow-md hover:bg-aeres-violet/80 transition-colors flex items-center justify-center gap-1.5"
                 >
                   <Brain size={12} /> Modernize All Usages
                 </button>
@@ -380,7 +380,7 @@ function DepDetailPanel({ dep, onClose }) {
       <div className="px-3 pb-3 flex flex-col gap-1.5">
         <button
           onClick={() => openTerminal({ name: `Update: ${dep.name}`, cwd: dep.updateFolder, command: dep.updateCommand })}
-          className="w-full py-1.5 bg-[#7C3AED] text-white text-[11px] font-bold rounded border border-[#7C3AED] hover:bg-[#7C3AED]/80 transition-colors flex items-center justify-center gap-1 shadow-md shadow-[#7C3AED]/20 active:scale-[0.98]"
+          className="w-full py-1.5 bg-[#7C3AED] text-white text-[12px] font-bold rounded border border-[#7C3AED] hover:bg-[#7C3AED]/80 transition-colors flex items-center justify-center gap-1 shadow-md shadow-[#7C3AED]/20 active:scale-[0.98]"
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
           <Terminal size={10} /> Install Update (Run in Terminal)
@@ -392,12 +392,12 @@ function DepDetailPanel({ dep, onClose }) {
             store.appendOutputLog('success', 'Terminal update command copied to clipboard!');
             store.showOutputPanel();
           }}
-          className="w-full py-1 bg-slate-800 text-slate-300 text-[11px] font-bold rounded border border-slate-700 hover:bg-slate-700 transition-colors flex items-center justify-center gap-1"
+          className="w-full py-1 bg-slate-800 text-slate-300 text-[12px] font-bold rounded border border-slate-700 hover:bg-slate-700 transition-colors flex items-center justify-center gap-1"
         >
           Copy Terminal Command
         </button>
         {dep.ecosystem === 'pypi' && dep.spec && (
-          <p className="text-[11px] text-slate-500">Afterwards, also change “{dep.name}{dep.spec}” in your requirements file.</p>
+          <p className="text-[12px] text-slate-500">Afterwards, also change “{dep.name}{dep.spec}” in your requirements file.</p>
         )}
       </div>
       )}
@@ -428,7 +428,7 @@ function ListView({ deps, onSelect, selectedDep }) {
         const info = STATUS_COLORS[status]
         return (
           <div key={status}>
-            <div className="sticky top-0 px-3 py-1 bg-slate-950/90 backdrop-blur text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-800/30 flex items-center gap-1.5">
+            <div className="sticky top-0 px-3 py-1 bg-slate-950/90 backdrop-blur text-[12px] font-bold text-slate-500 border-b border-slate-800/30 flex items-center gap-1.5">
               <span>{info.icon}</span>
               <span>{info.label}</span>
               <span className="ml-auto text-slate-600">{items.length}</span>
@@ -443,14 +443,14 @@ function ListView({ deps, onSelect, selectedDep }) {
               >
                 <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: info.bg }} />
                 <div className="flex-1 min-w-0">
-                  <div className="text-[11px] text-slate-300 font-medium truncate">{dep.name}</div>
-                  <div className="text-[11px] text-slate-500"><Versions dep={dep} /></div>
+                  <div className="text-[12px] text-slate-300 font-medium truncate">{dep.name}</div>
+                  <div className="text-[12px] text-slate-500"><Versions dep={dep} /></div>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  {dep.securityCheckFailed && <span className="text-[10px] text-amber-500">NOT CHECKED</span>}
-                  {dep.deprecated && <span className="text-[10px] text-amber-500">DEP</span>}
-                  {dep.cves?.length > 0 && <span className="text-[10px] text-red-500">{dep.cves.length} CVE</span>}
-                  <span className="text-[11px] text-slate-600">{dep.ecosystem}</span>
+                  {dep.securityCheckFailed && <span className="text-[11px] text-amber-500">Not checked</span>}
+                  {dep.deprecated && <span className="text-[11px] text-amber-500">DEP</span>}
+                  {dep.cves?.length > 0 && <span className="text-[11px] text-red-500">{dep.cves.length} CVE</span>}
+                  <span className="text-[12px] text-slate-600">{dep.ecosystem}</span>
                 </div>
               </button>
             ))}
@@ -482,7 +482,7 @@ function GuidesFooter() {
   if (!scan) return null
   const failed = scan.guides.filter(g => g.error)
   return (
-    <div className="px-3 py-1.5 text-[11px] text-slate-400 bg-slate-950/60 border-t border-slate-800/30">
+    <div className="px-3 py-1.5 text-[12px] text-slate-400 bg-slate-950/60 border-t border-slate-800/30">
       <div className="flex items-center gap-2">
         <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex-1 min-w-0 text-left hover:text-white">
           {scan.running
@@ -637,15 +637,15 @@ export default function DependencyRadar() {
     <div className="relative flex flex-col h-full bg-slate-950/40 overflow-hidden">
       {/* Header */}
       <div className="p-3 border-b border-slate-800/50 flex justify-between items-center">
-        <h3 className="text-xs font-bold text-white uppercase tracking-wider">Dependency Radar</h3>
+        <h3 className="text-xs font-bold text-white ">Dependency Radar</h3>
         <div className="flex items-center gap-2">
           {/* View toggle */}
           <div className="flex bg-slate-900/60 rounded border border-slate-700/40 overflow-hidden">
             <button onClick={() => setViewMode('list')}
-              className={`px-1.5 py-0.5 text-[10px] font-bold transition ${viewMode === 'list' ? 'bg-[#7C3AED]/20 text-[#7C3AED]' : 'text-slate-500 hover:text-slate-300'}`}
+              className={`px-1.5 py-0.5 text-[11px] font-bold transition ${viewMode === 'list' ? 'bg-[#7C3AED]/20 text-[#7C3AED]' : 'text-slate-500 hover:text-slate-300'}`}
             >LIST</button>
             <button onClick={() => setViewMode('treemap')}
-              className={`px-1.5 py-0.5 text-[10px] font-bold transition ${viewMode === 'treemap' ? 'bg-[#7C3AED]/20 text-[#7C3AED]' : 'text-slate-500 hover:text-slate-300'}`}
+              className={`px-1.5 py-0.5 text-[11px] font-bold transition ${viewMode === 'treemap' ? 'bg-[#7C3AED]/20 text-[#7C3AED]' : 'text-slate-500 hover:text-slate-300'}`}
             >MAP</button>
           </div>
           <button aria-label="Check again" title="Check again" onClick={() => scan(true)} disabled={loading} className="text-slate-500 hover:text-white transition-colors disabled:opacity-30">
@@ -668,30 +668,30 @@ export default function DependencyRadar() {
 
       {/* Stats bar */}
       {data && (
-        <div className="flex items-center gap-0 border-b border-slate-800/30 text-[11px]">
+        <div className="flex items-center gap-0 border-b border-slate-800/30 text-[12px]">
           <button 
             onClick={() => setFilterStatus(filterStatus === 'critical' ? 'all' : 'critical')}
             className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 border-r border-slate-800/30 transition-colors ${filterStatus === 'critical' ? 'bg-red-900/40 border-b-2 border-b-red-500' : 'hover:bg-slate-900/40 border-b-2 border-b-transparent'}`}
           >
-            <div className="w-1.5 h-1.5 rounded-full bg-red-500 shadow-[0_0_4px_#ef4444]" /><span className={`font-bold ${filterStatus === 'critical' ? 'text-red-400' : 'text-slate-400'}`}>{counts.critical} Risk</span>
+            <div className="w-1.5 h-1.5 rounded-full bg-red-500" /><span className={`font-bold ${filterStatus === 'critical' ? 'text-red-400' : 'text-slate-400'}`}>{counts.critical} Risk</span>
           </button>
           <button 
             onClick={() => setFilterStatus(filterStatus === 'abandoned' ? 'all' : 'abandoned')}
             className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 border-r border-slate-800/30 transition-colors ${filterStatus === 'abandoned' ? 'bg-amber-900/40 border-b-2 border-b-amber-500' : 'hover:bg-slate-900/40 border-b-2 border-b-transparent'}`}
           >
-            <div className="w-1.5 h-1.5 rounded-full bg-amber-500 shadow-[0_0_4px_#f59e0b]" /><span className={`font-bold ${filterStatus === 'abandoned' ? 'text-amber-400' : 'text-slate-400'}`}>{counts.abandoned} Dep</span>
+            <div className="w-1.5 h-1.5 rounded-full bg-amber-500" /><span className={`font-bold ${filterStatus === 'abandoned' ? 'text-amber-400' : 'text-slate-400'}`}>{counts.abandoned} Dep</span>
           </button>
           <button 
             onClick={() => setFilterStatus(filterStatus === 'outdated' ? 'all' : 'outdated')}
             className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 border-r border-slate-800/30 transition-colors ${filterStatus === 'outdated' ? 'bg-blue-900/40 border-b-2 border-b-blue-500' : 'hover:bg-slate-900/40 border-b-2 border-b-transparent'}`}
           >
-            <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shadow-[0_0_4px_#3b82f6]" /><span className={`font-bold ${filterStatus === 'outdated' ? 'text-blue-400' : 'text-slate-400'}`}>{counts.outdated} Old</span>
+            <div className="w-1.5 h-1.5 rounded-full bg-blue-500" /><span className={`font-bold ${filterStatus === 'outdated' ? 'text-blue-400' : 'text-slate-400'}`}>{counts.outdated} Old</span>
           </button>
           <button 
             onClick={() => setFilterStatus(filterStatus === 'healthy' ? 'all' : 'healthy')}
             className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 transition-colors ${filterStatus === 'healthy' ? 'bg-green-900/40 border-b-2 border-b-green-500' : 'hover:bg-slate-900/40 border-b-2 border-b-transparent'}`}
           >
-            <div className="w-1.5 h-1.5 rounded-full bg-green-500 shadow-[0_0_4px_#22c55e]" /><span className={`font-bold ${filterStatus === 'healthy' ? 'text-green-400' : 'text-slate-400'}`}>{counts.healthy} OK</span>
+            <div className="w-1.5 h-1.5 rounded-full bg-green-500" /><span className={`font-bold ${filterStatus === 'healthy' ? 'text-green-400' : 'text-slate-400'}`}>{counts.healthy} OK</span>
           </button>
         </div>
       )}
@@ -703,7 +703,7 @@ export default function DependencyRadar() {
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
           </svg>
           <p className="font-bold text-slate-400 mb-1">No packages found</p>
-          <p className="text-[11px] text-slate-500">The radar reads package.json, requirements.txt, pyproject.toml, Cargo.toml and go.mod.</p>
+          <p className="text-[12px] text-slate-500">The radar reads package.json, requirements.txt, pyproject.toml, Cargo.toml and go.mod.</p>
         </div>
       ) : viewMode === 'list' ? (
         <ListView deps={filterStatus === 'all' ? allDeps : allDeps.filter(d => d.status === filterStatus)} onSelect={setSelectedDep} selectedDep={selectedDep} />
@@ -718,7 +718,7 @@ export default function DependencyRadar() {
         <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-10">
           <div className="w-8 h-8 border-2 border-[#7C3AED] border-t-transparent rounded-full animate-spin mb-4" />
           <p className="text-xs text-white font-bold">Checking your packages...</p>
-          <p className="text-[11px] text-slate-400 mt-1">Asking the package sites and OSV.dev</p>
+          <p className="text-[12px] text-slate-400 mt-1">Asking the package sites and OSV.dev</p>
         </div>
       )}
 

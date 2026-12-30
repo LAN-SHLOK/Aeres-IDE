@@ -5,6 +5,18 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { useStore } from '../../store.js'
 import { terminalKeyAction } from '../../utils/terminalKeys.js'
+import { setting } from '../../utils/settingsDefaults.js'
+
+// Terminal settings from Settings, Terminal
+function terminalOptions(editorSettings) {
+  return {
+    fontSize: setting(editorSettings, 'terminalFontSize'),
+    lineHeight: setting(editorSettings, 'terminalLineHeight'),
+    cursorStyle: setting(editorSettings, 'terminalCursorStyle'),
+    cursorBlink: setting(editorSettings, 'terminalCursorBlink'),
+    scrollback: setting(editorSettings, 'terminalScrollback'),
+  }
+}
 
 export default function TerminalPanel({ terminalId, isActive }) {
   const containerRef = useRef(null)
@@ -27,6 +39,9 @@ export default function TerminalPanel({ terminalId, isActive }) {
       brightYellow: '#facc15', brightBlue: '#60a5fa', brightMagenta: '#c084fc',
       brightCyan: '#22d3ee', brightWhite: '#ffffff',
     }
+    if (appTheme === 'cutie-contrast') {
+      return { ...base, background: '#000000', foreground: '#ffffff', cursor: '#ffe066', cursorAccent: '#000000', selectionBackground: '#e9d5ff55' }
+    }
     if (appTheme?.startsWith('cutie')) {
       return { ...base, background: '#130f26', cursor: '#ffb3c1', selectionBackground: '#ffb3c144' }
     }
@@ -43,13 +58,10 @@ export default function TerminalPanel({ terminalId, isActive }) {
     if (!containerRef.current || attachedRef.current) return
 
     const xterm = new Terminal({
-      cursorBlink: true,
-      fontSize: 13,
+      ...terminalOptions(useStore.getState().editorSettings),
       fontFamily: "'JetBrains Mono', 'Cascadia Code', 'Fira Code', monospace",
-      lineHeight: 1.4,
       theme: getXtermTheme(theme),
       allowTransparency: true,
-      scrollback: 5000,
     })
 
     const fitAddon = new FitAddon()
@@ -124,6 +136,15 @@ export default function TerminalPanel({ terminalId, isActive }) {
       attachedRef.current = false
     }
   }, [terminalId])
+
+  // Settings: text size, spacing, cursor and scrollback change at once in open terminals
+  const editorSettings = useStore((s) => s.editorSettings)
+  useEffect(() => {
+    const xterm = xtermRef.current
+    if (!xterm) return
+    Object.assign(xterm.options, terminalOptions(editorSettings))
+    try { fitAddonRef.current?.fit() } catch { /* not visible yet */ }
+  }, [editorSettings])
 
   // Update xterm theme when app theme changes
   useEffect(() => {

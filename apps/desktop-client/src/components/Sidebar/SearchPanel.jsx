@@ -67,7 +67,7 @@ export default function SearchPanel() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-8 shrink-0 items-center border-b border-aeres-border px-3">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-aeres-muted">Search</span>
+        <span className="text-[12px] font-semibold text-aeres-muted">Search</span>
       </div>
       <div className="p-2">
         <div className="flex gap-1">
@@ -82,7 +82,7 @@ export default function SearchPanel() {
           <button
             type="button"
             onClick={() => setCaseSensitive(!caseSensitive)}
-            className={`rounded px-1.5 py-1 text-[11px] font-mono transition ${caseSensitive ? 'bg-aeres-violet/20 text-aeres-violet' : 'text-aeres-muted hover:text-aeres-text'}`}
+            className={`rounded px-1.5 py-1 text-[12px] font-mono transition ${caseSensitive ? 'bg-aeres-violet/20 text-aeres-violet' : 'text-aeres-muted hover:text-aeres-text'}`}
             title="Match Case"
           >
             Aa
@@ -90,7 +90,7 @@ export default function SearchPanel() {
           <button
             type="button"
             onClick={() => setUseRegex(!useRegex)}
-            className={`rounded px-1.5 py-1 text-[11px] font-mono transition ${useRegex ? 'bg-aeres-violet/20 text-aeres-violet' : 'text-aeres-muted hover:text-aeres-text'}`}
+            className={`rounded px-1.5 py-1 text-[12px] font-mono transition ${useRegex ? 'bg-aeres-violet/20 text-aeres-violet' : 'text-aeres-muted hover:text-aeres-text'}`}
             title="Use Regular Expression"
           >
             .*
@@ -122,7 +122,7 @@ export default function SearchPanel() {
             onClick={() => handleResultClick(r)}
             className="cursor-pointer border-b border-aeres-border/50 px-3 py-1.5 transition hover:bg-white/5"
           >
-            <div className="truncate text-[11px] text-aeres-muted">
+            <div className="truncate text-[12px] text-aeres-muted">
               {r.file.split(/[/\\]/).slice(-2).join('/')}:{r.line}
             </div>
             <div className="truncate text-xs text-aeres-text">{r.text}</div>

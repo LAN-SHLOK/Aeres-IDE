@@ -228,8 +228,8 @@ export default function ArchVisualizer() {
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           </div>
         </div>
-        <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">Architecture Visualizer</h3>
-        <p className="text-[11px] text-aeres-muted max-w-[200px] leading-relaxed">
+        <h3 className="text-xs font-bold text-white mb-1">Architecture Visualizer</h3>
+        <p className="text-[12px] text-aeres-muted max-w-[200px] leading-relaxed">
           Open a project workspace folder to visualize module dependencies, codebase health maps, and file anomaly reports.
         </p>
       </div>
@@ -240,14 +240,14 @@ export default function ArchVisualizer() {
     <div className="flex flex-col h-full bg-aeres-bg select-none relative animate-fade-in">
       {/* Title bar */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-aeres-border px-3 bg-aeres-surface/40">
-        <span className="text-[11px] font-black uppercase tracking-widest text-aeres-muted flex items-center gap-1.5">
+        <span className="text-[12px] font-black text-aeres-muted flex items-center gap-1.5">
           <Map size={14} className="text-aeres-violet font-bold" /> Architecture Map
-          <span className="text-[10px] text-slate-500 font-mono ml-2">(Scroll to zoom, drag to pan)</span>
+          <span className="text-[11px] text-slate-500 font-mono ml-2">(Scroll to zoom, drag to pan)</span>
         </span>
         <button
           onClick={runScan}
           disabled={scanning}
-          className="rounded-full border-2 border-black bg-aeres-surface px-2.5 py-0.5 text-[10px] text-white hover:bg-aeres-violet hover:text-black font-extrabold uppercase transition shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] cursor-pointer"
+          className="rounded-full border-2 border-black bg-aeres-surface px-2.5 py-0.5 text-[11px] text-white hover:bg-aeres-violet hover:text-black font-extrabold transition shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] cursor-pointer"
         >
           Rescan Workspace
         </button>
@@ -268,16 +268,16 @@ export default function ArchVisualizer() {
         {/* Scanning progress overlay */}
         {scanning && (
           <div className="absolute inset-0 bg-[#0c0d14]/90 z-50 flex flex-col items-center justify-center p-6 backdrop-blur-sm animate-in fade-in duration-150">
-            <div className="w-full max-w-[340px] bg-aeres-surface border-2 border-black p-4 rounded-2xl shadow-[2px_2px_0px_#000] font-mono text-[11px] text-slate-300 space-y-2">
+            <div className="w-full max-w-[340px] bg-aeres-surface border-2 border-black p-4 rounded-2xl shadow-[2px_2px_0px_#000] font-mono text-[12px] text-slate-300 space-y-2">
               <div className="flex items-center justify-between border-b border-black/20 pb-2 mb-2">
-                <span className="font-bold text-aeres-violet uppercase tracking-wider">Aeres Architecture Scanner</span>
+                <span className="font-bold text-aeres-violet ">Aeres Architecture Scanner</span>
               </div>
               <div className="truncate text-slate-300 font-medium animate-pulse">Reading the imports of your files...</div>
             </div>
           </div>
         )}
         {scanError && (
-          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 rounded-lg border border-red-500/40 bg-red-950/80 px-3 py-1.5 text-[11px] text-red-200">
+          <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 rounded-lg border border-red-500/40 bg-red-950/80 px-3 py-1.5 text-[12px] text-red-200">
             The imports could not be read: {scanError}
           </div>
         )}
@@ -287,7 +287,7 @@ export default function ArchVisualizer() {
           <div className="space-y-4">
             {/* Health Ring Meter */}
             <div className="border-2 border-black bg-aeres-surface p-2.5 rounded-2xl shadow-[2px_2px_0px_#000] text-center">
-              <span className="text-[10px] font-black uppercase tracking-wider text-aeres-muted block mb-1">System Health Map</span>
+              <span className="text-[11px] font-black text-aeres-muted block mb-1">System Health Map</span>
               <div className="relative inline-flex items-center justify-center">
                 <svg className="w-16 h-16 transform -rotate-90">
                   <circle cx="32" cy="32" r="26" strokeWidth="4" stroke="#161722" fill="transparent" />
@@ -306,29 +306,29 @@ export default function ArchVisualizer() {
 
             {/* Code Stats Grid */}
             <div className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-aeres-muted pl-1">Workspace Index</span>
+              <span className="text-[11px] font-black text-aeres-muted pl-1">Workspace Index</span>
               
-              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[11px] shadow-[2px_2px_0px_#000]">
+              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[12px] shadow-[2px_2px_0px_#000]">
                 <span className="text-aeres-muted font-bold">Total Files</span>
                 <span className="font-extrabold text-white font-mono">{nodes.length}</span>
               </div>
 
-              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[11px] shadow-[2px_2px_0px_#000]">
+              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[12px] shadow-[2px_2px_0px_#000]">
                 <span className="text-aeres-violet font-bold">Imports</span>
                 <span className="font-extrabold text-aeres-violet font-mono">{links.length}</span>
               </div>
 
-              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[11px] shadow-[2px_2px_0px_#000]">
+              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[12px] shadow-[2px_2px_0px_#000]">
                 <span className="text-red-400 font-bold">Errors</span>
                 <span className="font-extrabold text-red-400 font-mono">{healthStats.errors}</span>
               </div>
 
-              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[11px] shadow-[2px_2px_0px_#000]">
+              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[12px] shadow-[2px_2px_0px_#000]">
                 <span className="text-amber-400 font-bold">Warnings</span>
                 <span className="font-extrabold text-amber-400 font-mono">{healthStats.warnings}</span>
               </div>
 
-              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[11px] shadow-[2px_2px_0px_#000]">
+              <div className="border-2 border-black bg-aeres-surface p-2 rounded-xl flex items-center justify-between text-[12px] shadow-[2px_2px_0px_#000]">
                 <span className="text-cyan-400 font-bold">Git Modified</span>
                 <span className="font-extrabold text-cyan-400 font-mono">{healthStats.modified}</span>
               </div>
@@ -336,8 +336,8 @@ export default function ArchVisualizer() {
           </div>
 
           {/* Color Key Guide */}
-          <div className="border border-black/30 bg-black/10 rounded-xl p-2 space-y-1.5 text-[11px] font-bold">
-            <span className="text-aeres-muted uppercase text-[10px] tracking-wider block mb-1">Color Markers</span>
+          <div className="border border-black/30 bg-black/10 rounded-xl p-2 space-y-1.5 text-[12px] font-bold">
+            <span className="text-aeres-muted text-[11px] block mb-1">Color Markers</span>
             <div className="flex items-center gap-1.5 text-slate-300">
               <span className="w-2 h-2 rounded-full bg-aeres-violet border border-black" />
               <span>Healthy Code</span>
@@ -404,7 +404,7 @@ export default function ArchVisualizer() {
                   textAnchor="middle"
                   dy=".3em"
                   fill="white"
-                  className="text-[11px] font-black uppercase tracking-widest pointer-events-none"
+                  className="text-[12px] font-black pointer-events-none"
                 >
                   {rootPath.split(/[/\\]/).pop()?.substring(0, 7) || 'ROOT'}
                 </text>
@@ -434,7 +434,7 @@ export default function ArchVisualizer() {
                         fill="none"
                         stroke="#ef4444"
                         strokeWidth="1.5"
-                        className="animate-ping opacity-35"
+                        className="opacity-35"
                       />
                     )}
 
@@ -457,17 +457,17 @@ export default function ArchVisualizer() {
                       textAnchor="middle"
                       dy="-15"
                       fill="white"
-                      className="text-[10px] font-extrabold uppercase opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none"
+                      className="text-[11px] font-extrabold opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none"
                     >
                       {node.name}
                     </text>
 
                     {/* Status badge for modified */}
                     {node.status === 'modified' && (
-                      <text textAnchor="middle" dy="3.5" fill="#0e1015" className="text-[10px] font-black pointer-events-none">M</text>
+                      <text textAnchor="middle" dy="3.5" fill="#0e1015" className="text-[11px] font-black pointer-events-none">M</text>
                     )}
                     {node.status === 'error' && (
-                      <text textAnchor="middle" dy="3.5" fill="#0e1015" className="text-[10px] font-black pointer-events-none">!</text>
+                      <text textAnchor="middle" dy="3.5" fill="#0e1015" className="text-[11px] font-black pointer-events-none">!</text>
                     )}
                   </g>
                 )
@@ -490,12 +490,12 @@ export default function ArchVisualizer() {
                 <span className="text-xs font-black text-white truncate max-w-[130px]" title={hoveredNode.name}>
                   {hoveredNode.name}
                 </span>
-                <span className="text-[10px] px-1 bg-black/40 text-aeres-muted font-bold rounded">
+                <span className="text-[11px] px-1 bg-black/40 text-aeres-muted font-bold rounded">
                   {hoveredNode.name.substring(hoveredNode.name.lastIndexOf('.')).toUpperCase()}
                 </span>
               </div>
 
-              <div className="space-y-1 text-[11px] text-slate-300 font-medium">
+              <div className="space-y-1 text-[12px] text-slate-300 font-medium">
                 <div className="flex justify-between">
                   <span className="text-aeres-muted">Path:</span>
                   <span className="truncate max-w-[110px] text-slate-400 font-mono" title={hoveredNode.path}>
@@ -525,13 +525,13 @@ export default function ArchVisualizer() {
               <div className="flex gap-1.5 pt-1.5 border-t border-black/20 mt-1">
                 <button
                   onClick={() => handleNodeClick(hoveredNode)}
-                  className="flex-1 py-1 bg-aeres-surface border border-black/55 text-white hover:bg-white/10 text-[10px] font-black rounded-lg transition uppercase cursor-pointer"
+                  className="flex-1 py-1 bg-aeres-surface border border-black/55 text-white hover:bg-white/10 text-[11px] font-black rounded-lg transition cursor-pointer"
                 >
                   Open Editor
                 </button>
                 <button
                   onClick={() => askAeresAboutNode(hoveredNode)}
-                  className="flex-1 py-1 bg-aeres-violet text-black hover:scale-102 text-[10px] font-black rounded-lg transition uppercase cursor-pointer flex items-center justify-center gap-0.5"
+                  className="flex-1 py-1 bg-aeres-violet text-black hover:scale-102 text-[11px] font-black rounded-lg transition cursor-pointer flex items-center justify-center gap-0.5"
                 >
                   <Zap size={10} /> Ask AI
                 </button>

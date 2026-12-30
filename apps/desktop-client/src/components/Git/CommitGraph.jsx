@@ -24,7 +24,7 @@ function RefBadge({ gitRef, color }) {
   return (
     <span
       title={gitRef.name}
-      className="inline-flex min-w-0 max-w-[110px] shrink-0 items-center gap-1 rounded-full border border-black px-1.5 text-[11px] font-bold leading-4"
+      className="inline-flex min-w-0 max-w-[110px] shrink-0 items-center gap-1 rounded-full border border-black px-1.5 text-[12px] font-bold leading-4"
       style={{ backgroundColor: color, color: '#1a1325' }}
     >
       <Icon className="h-2.5 w-2.5 shrink-0" strokeWidth={3} />
@@ -55,7 +55,7 @@ function CommitDetails({ rootPath, commit }) {
   }, [rootPath, commit.id])
 
   return (
-    <div className="min-w-0 flex-1 py-1.5 pr-3 text-[11px] text-aeres-muted">
+    <div className="min-w-0 flex-1 py-1.5 pr-3 text-[12px] text-aeres-muted">
       <p className="whitespace-normal break-words text-[12px] font-semibold text-aeres-text">{commit.subject}</p>
       <p className="mt-1">{commit.author}, {new Date(commit.time * 1000).toLocaleString()}</p>
       <button
@@ -142,7 +142,7 @@ export default function CommitGraph({ rootPath, refreshKey, onAction, loading })
               type="button"
               title={allBranches ? 'Showing all branches. Click to show only the current branch.' : 'Showing the current branch. Click to show all branches.'}
               onClick={() => setAllBranches(!allBranches)}
-              className="px-1 text-[11px] text-aeres-muted hover:text-aeres-violet"
+              className="px-1 text-[12px] text-aeres-muted hover:text-aeres-violet"
             >
               {allBranches ? 'All' : 'Auto'}
             </button>
@@ -155,7 +155,7 @@ export default function CommitGraph({ rootPath, refreshKey, onAction, loading })
         )}
       </div>
 
-      {open && error && <p className="px-3 py-2 text-[11px] text-red-400">{error}</p>}
+      {open && error && <p className="px-3 py-2 text-[12px] text-red-400">{error}</p>}
       {open && !error && rows.length === 0 && <p className="px-3 py-3 text-[12px] text-aeres-muted">No commits yet.</p>}
 
       {open && rows.map(({ commit, column, color, lines, below, width }) => {
@@ -188,7 +188,7 @@ export default function CommitGraph({ rootPath, refreshKey, onAction, loading })
               </svg>
               <span className={`min-w-0 flex-1 truncate text-[12px] text-aeres-text ${isHead ? 'font-bold' : ''}`}>
                 {commit.subject}
-                <span className="ml-1.5 text-[11px] font-normal text-aeres-muted">{commit.author}</span>
+                <span className="ml-1.5 text-[12px] font-normal text-aeres-muted">{commit.author}</span>
               </span>
               {badgesFor(commit.refs).map((r) => <RefBadge key={`${r.type}:${r.name}`} gitRef={r} color={stroke} />)}
             </button>

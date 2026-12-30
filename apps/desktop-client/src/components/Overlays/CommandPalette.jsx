@@ -99,7 +99,7 @@ export default function CommandPalette({ onClose }) {
             >
               <span>{cmd.label}</span>
               {cmd.key && mode === 'commands' && (
-                <span className={`ml-4 rounded px-1.5 py-0.5 text-[11px] ${i === selected ? 'bg-black/20 text-black' : 'bg-aeres-bg text-aeres-muted'}`}>
+                <span className={`ml-4 rounded px-1.5 py-0.5 text-[12px] ${i === selected ? 'bg-black/20 text-black' : 'bg-aeres-bg text-aeres-muted'}`}>
                   {cmd.key}
                 </span>
               )}

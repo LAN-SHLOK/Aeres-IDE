@@ -25,8 +25,8 @@ export default function DebugToolbar() {
   }
 
   return (
-    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[5000] flex items-center gap-1 p-1 bg-[#252526] border border-[#454545] rounded shadow-2xl">
-      <div className="flex items-center px-2 cursor-move border-r border-[#454545] mr-1">
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[5000] flex items-center gap-1 p-1 bg-aeres-raised border border-aeres-border rounded shadow-2xl">
+      <div className="flex items-center px-2 cursor-move border-r border-aeres-border mr-1">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#888" strokeWidth="2">
           <circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>
           <circle cx="5" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>
@@ -68,7 +68,7 @@ export default function DebugToolbar() {
 
       {/* Debug state indicator */}
       {debugState && debugState !== 'idle' && (
-        <div className="ml-1 px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider border border-[#454545] text-slate-400">
+        <div className="ml-1 px-2 py-0.5 rounded text-[12px] font-bold border border-aeres-border text-slate-400">
           {debugState}
         </div>
       )}
