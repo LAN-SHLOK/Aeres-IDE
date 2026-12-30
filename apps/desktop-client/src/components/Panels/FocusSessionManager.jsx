@@ -1,3 +1,4 @@
+import { askUser } from '../../utils/ask.js'
 import React, { useEffect, useState } from 'react'
 import { useStore } from '../../store.js'
 
@@ -22,11 +23,12 @@ export default function FocusSessionManager() {
   }, [])
 
   const handleRestore = async (id) => {
-    await useStore.getState().restoreSession(id)
+    const res = await useStore.getState().restoreSession(id)
+    if (res?.error) useStore.getState().showToast(res.error, 'error')
   }
 
   const handleDelete = async (id) => {
-    if (window.confirm('Delete this session?')) {
+    if (await askUser('Delete this session?')) {
       await window.electron.sessions.delete(id)
       loadSessions()
     }
@@ -70,12 +72,12 @@ export default function FocusSessionManager() {
             <div className="flex justify-between items-start">
               <div className="flex-1 min-w-0" onClick={() => handleRestore(s.id)} style={{ cursor: 'pointer' }}>
                 <div className="text-xs font-bold text-slate-200 truncate">{s.name}</div>
-                <div className="text-[10px] text-slate-500 mt-0.5">
+                <div className="text-[11px] text-slate-500 mt-0.5">
                   {new Date(s.savedAt).toLocaleDateString()} · {s.rootPath?.split(/[/\\]/).pop()}
                 </div>
               </div>
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button 
+                <button aria-label="Delete this session" title="Delete this session" 
                   onClick={() => handleDelete(s.id)}
                   className="p-1 text-slate-500 hover:text-red-400"
                 >
@@ -87,8 +89,8 @@ export default function FocusSessionManager() {
         ))}
       </div>
 
-      <div className="p-3 bg-slate-950/20 border-t border-aeres-border text-[10px] text-slate-500 italic">
-        Tip: Press Ctrl+Shift+S to save your current IDE state.
+      <div className="p-3 bg-slate-950/20 border-t border-aeres-border text-[11px] text-slate-500 italic">
+        Tip: File → Save Focus Session saves your open files and layout.
       </div>
     </div>
   )

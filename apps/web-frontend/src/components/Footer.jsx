@@ -14,11 +14,10 @@ export default function Footer() {
               Aeres
             </span>
             <p className="text-white/60 text-xs font-semibold leading-relaxed font-sans mb-6">
-              A high-fidelity development sandbox built for offline-first speed, intelligence, and seamless code orchestration.
+              A desktop code editor with AI, Git and debugging built in.
             </p>
             <div className="flex gap-3">
               {[
-                { name: 'Twitter', href: 'https://twitter.com' },
                 { name: 'GitHub', href: 'https://github.com/LAN-SHLOK/Aeres-IDE' },
                 { name: 'Discord', href: 'https://discord.gg/RKM8VRNQy' }
               ].map((social, i) => (
@@ -76,7 +75,7 @@ export default function Footer() {
         </div>
 
         <div className="pt-8 border-t-2 border-white/10 flex flex-col md:flex-row items-center justify-between gap-4 text-[10px] font-bold text-white/40">
-          <span>Â© {year} Aeres IDE. All rights reserved.</span>
+          <span>© {year} Aeres IDE. All rights reserved.</span>
           <span className="uppercase tracking-widest font-black text-[#ff8ba7]">
             Code at the speed of thought.
           </span>

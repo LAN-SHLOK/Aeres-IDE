@@ -15,6 +15,7 @@ import {
   useSortable,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { requestCloseTab } from '../../utils/fileActions.js'
 import { useStore } from '../../store.js'
 import { getFileIcon } from '../../utils/getFileIcon.jsx'
 
@@ -45,7 +46,7 @@ function SortableTab({ tab, isActive, onClose, onPin }) {
       {...attributes}
       {...listeners}
       onClick={() => useStore.getState().openTab(tab)}
-      className={`group relative flex cursor-pointer items-center gap-2 border-r border-slate-800 px-3 text-[11px] transition-colors ${
+      className={`group relative flex cursor-pointer items-center gap-2 border-r border-slate-800 px-3 text-[12px] transition-colors ${
         isActive
           ? 'bg-slate-900 text-slate-100'
           : 'bg-slate-950/50 text-slate-500 hover:bg-slate-900/50 hover:text-slate-300'
@@ -74,12 +75,11 @@ function SortableTab({ tab, isActive, onClose, onPin }) {
       ) : null}
 
       {!tab.isPinned && (
-        <button
+        <button aria-label="Close tab" title="Close tab"
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
-            if (tab.isDirty && !window.confirm(`Save changes to ${tab.name}?`)) return
             onClose(tab.id)
           }}
           className={`ml-1 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded transition-all ${
@@ -97,7 +97,6 @@ function SortableTab({ tab, isActive, onClose, onPin }) {
 export default function EditorTabs() {
   const tabs = useStore((s) => s.tabs)
   const activeTabId = useStore((s) => s.activeTabId)
-  const closeTab = useStore((s) => s.closeTab)
   const pinTab = useStore((s) => s.pinTab)
   const showBlame = useStore((s) => s.showBlame)
   const showTemporal = useStore((s) => s.showTemporal)
@@ -119,14 +118,15 @@ export default function EditorTabs() {
   if (tabs.length === 0) return null
 
   // Sort tabs: pinned first
-  const sortedTabs = [...tabs].sort((a, b) => (a.isPinned === b.isPinned ? 0 : a.isPinned ? -1 : 1))
+  const sortedTabs = [...tabs].sort((a, b) => Number(!!b.isPinned) - Number(!!a.isPinned))
 
   function handleDragEnd(event) {
     const { active, over } = event
-    if (active.id !== over?.id) {
-      const oldIndex = tabs.findIndex((t) => t.id === active.id)
-      const newIndex = tabs.findIndex((t) => t.id === over.id)
-      useStore.setState({ tabs: arrayMove(tabs, oldIndex, newIndex) })
+    if (over && active.id !== over.id) {
+      // Positions as shown on the screen, where pinned tabs come first
+      const oldIndex = sortedTabs.findIndex((t) => t.id === active.id)
+      const newIndex = sortedTabs.findIndex((t) => t.id === over.id)
+      useStore.setState({ tabs: arrayMove(sortedTabs, oldIndex, newIndex) })
     }
   }
 
@@ -147,7 +147,7 @@ export default function EditorTabs() {
                 key={tab.id}
                 tab={tab}
                 isActive={tab.id === activeTabId}
-                onClose={closeTab}
+                onClose={requestCloseTab}
                 onPin={pinTab}
               />
             ))}
@@ -214,7 +214,7 @@ export default function EditorTabs() {
 
         {showDropdown && (
           <div className="absolute right-0 top-full z-[100] mt-1 w-64 rounded-md border border-aeres-border bg-aeres-surface py-1 shadow-2xl">
-             <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-aeres-muted border-b border-aeres-border mb-1">Opened Editors</div>
+             <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-aeres-muted border-b border-aeres-border mb-1">Opened Editors</div>
              <div className="max-h-60 overflow-y-auto">
                 {tabs.map(t => (
                   <div

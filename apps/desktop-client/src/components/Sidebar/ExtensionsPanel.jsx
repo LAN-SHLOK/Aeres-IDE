@@ -49,10 +49,10 @@ export default function ExtensionsPanel() {
         await window.aeresExtensionHost.executeRun(id)
         // Check the Output panel for results (notifications go there)
       } else {
-        window.alert(`Extension host is not initialized. Try reloading the IDE.`)
+        useStore.getState().showToast('Extensions are not ready yet. Try again in a moment.', 'error')
       }
     } catch (err) {
-      window.alert(`Extension "${id}" failed: ${err.message}`)
+      useStore.getState().showToast(`Extension "${id}" failed: ${err.message}`, 'error')
     } finally {
       setRunningIds(prev => prev.filter(x => x !== id))
     }
@@ -72,7 +72,7 @@ export default function ExtensionsPanel() {
         }
       }
     } catch (e) {
-      alert("Failed to load local extension: " + e.message)
+      useStore.getState().showToast(`The extension could not be loaded: ${e.message}`, 'error')
     }
   }
 
@@ -86,10 +86,10 @@ export default function ExtensionsPanel() {
     <div className="flex flex-col h-full bg-aeres-bg border-r border-aeres-border">
       <div className="flex-none p-4 flex flex-col gap-3 relative z-10">
         <div className="flex items-center justify-between">
-          <h2 className="text-[11px] font-bold text-aeres-text tracking-widest uppercase">Extensions</h2>
+          <h2 className="text-[12px] font-bold text-aeres-text tracking-widest uppercase">Extensions</h2>
           <button 
             onClick={() => setLoadLocalOpen(!loadLocalOpen)}
-            className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#7C3AED]/20 text-[#7C3AED] hover:bg-[#7C3AED]/40 border border-[#7C3AED]/30 transition-colors"
+            className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#7C3AED]/20 text-[#7C3AED] hover:bg-[#7C3AED]/40 border border-[#7C3AED]/30 transition-colors"
           >
             + Load Local
           </button>
@@ -101,11 +101,11 @@ export default function ExtensionsPanel() {
               value={localPath}
               onChange={(e) => setLocalPath(e.target.value)}
               placeholder="C:\\Path\\To\\Extension" 
-              className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[10px] focus:border-[#7C3AED] outline-none text-white"
+              className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] focus:border-[#7C3AED] outline-none text-white"
             />
             <button 
               onClick={handleLoadLocal}
-              className="px-2 py-1 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[10px] font-bold rounded"
+              className="px-2 py-1 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[11px] font-bold rounded"
             >
               Load
             </button>
@@ -123,7 +123,7 @@ export default function ExtensionsPanel() {
       <div className="flex-1 overflow-y-auto p-2 space-y-4 no-scrollbar">
         {/* SECTION 1: INSTALLED EXTENSIONS */}
         <div>
-          <p className="px-2 text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Installed ({installed.length})</p>
+          <p className="px-2 text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Installed ({installed.length})</p>
           <div className="space-y-1.5">
             {filteredMarketplace.filter(e => installed.includes(e.id)).map(ext => {
               const isDisabled = disabled.includes(ext.id)
@@ -135,20 +135,20 @@ export default function ExtensionsPanel() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <h3 className="text-xs font-bold text-white truncate">{ext.name}</h3>
-                      <p className="text-[10px] text-slate-400 truncate mt-0.5">{ext.desc}</p>
+                      <p className="text-[11px] text-slate-400 truncate mt-0.5">{ext.desc}</p>
                       <div className="flex items-center gap-2 mt-2.5">
-                        <span className="text-[9px] text-slate-500">{ext.author}</span>
+                        <span className="text-[11px] text-slate-500">{ext.author}</span>
                         {isDisabled ? (
-                          <span className="text-[9px] px-1.5 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded font-semibold">Disabled</span>
+                          <span className="text-[11px] px-1.5 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded font-semibold">Disabled</span>
                         ) : (
-                          <span className="text-[9px] px-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded font-semibold">Active</span>
+                          <span className="text-[11px] px-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded font-semibold">Active</span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-3 border-t border-slate-800/60 pt-2">
                         <button
                           onClick={() => handleRun(ext.id)}
                           disabled={runningIds.includes(ext.id)}
-                          className={`text-[9px] font-bold px-2.5 py-1 rounded transition shadow-sm ${
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded transition shadow-sm ${
                             runningIds.includes(ext.id)
                               ? 'bg-violet-600/50 text-white/70 cursor-not-allowed'
                               : 'bg-violet-600 text-white hover:bg-violet-500'
@@ -166,7 +166,7 @@ export default function ExtensionsPanel() {
                         </button>
                         <button
                           onClick={() => toggleDisable(ext.id)}
-                          className={`text-[9px] font-bold px-2.5 py-1 rounded transition ${
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded transition ${
                             isDisabled 
                               ? 'bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20' 
                               : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
@@ -176,7 +176,7 @@ export default function ExtensionsPanel() {
                         </button>
                         <button
                           onClick={() => uninstall(ext.id)}
-                          className="ml-auto text-[9px] font-bold text-rose-500 hover:text-rose-400 bg-rose-500/10 px-2.5 py-1 rounded transition"
+                          className="ml-auto text-[11px] font-bold text-rose-500 hover:text-rose-400 bg-rose-500/10 px-2.5 py-1 rounded transition"
                         >
                           Uninstall
                         </button>
@@ -187,7 +187,7 @@ export default function ExtensionsPanel() {
               )
             })}
             {installed.length === 0 && (
-              <p className="px-2 text-[10px] italic text-slate-600">No extensions active.</p>
+              <p className="px-2 text-[11px] italic text-slate-600">No extensions active.</p>
             )}
           </div>
         </div>
@@ -196,7 +196,7 @@ export default function ExtensionsPanel() {
 
         {/* SECTION 2: MARKETPLACE / RECOMMENDED */}
         <div>
-          <p className="px-2 text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Marketplace</p>
+          <p className="px-2 text-[11px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Marketplace</p>
           <div className="space-y-1.5">
             {filteredMarketplace.filter(e => !installed.includes(e.id)).map(ext => {
               const isDownloading = downloadingIds.includes(ext.id)
@@ -208,11 +208,11 @@ export default function ExtensionsPanel() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <h3 className="text-xs font-bold text-slate-300 truncate group-hover:text-white transition-colors">{ext.name}</h3>
-                      <p className="text-[10px] text-slate-500 truncate mt-0.5">{ext.desc}</p>
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{ext.desc}</p>
                       <div className="flex items-center gap-2 mt-2">
-                        <span className="text-[9px] text-slate-500">{ext.author}</span>
+                        <span className="text-[11px] text-slate-500">{ext.author}</span>
                         {ext.popular && (
-                          <span className="flex items-center gap-0.5 text-[8px] font-semibold text-amber-500 bg-amber-500/10 px-1 rounded border border-amber-500/20">
+                          <span className="flex items-center gap-0.5 text-[10px] font-semibold text-amber-500 bg-amber-500/10 px-1 rounded border border-amber-500/20">
                             <svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" className="text-amber-500"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
                             Popular
                           </span>
@@ -220,7 +220,7 @@ export default function ExtensionsPanel() {
                         <button
                           onClick={() => handleInstall(ext.id)}
                           disabled={isDownloading}
-                          className={`ml-auto text-[9px] font-bold px-2.5 py-1 rounded transition flex items-center gap-1 ${
+                          className={`ml-auto text-[11px] font-bold px-2.5 py-1 rounded transition flex items-center gap-1 ${
                             isDownloading 
                               ? 'bg-slate-800 text-slate-400 cursor-not-allowed' 
                               : 'text-white bg-[#7C3AED] hover:bg-opacity-90 shadow-sm shadow-[#7C3AED]/20'

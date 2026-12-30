@@ -185,7 +185,7 @@ export default function CausalBlameMap() {
       <div className="p-3 border-b border-aeres-border flex justify-between items-center">
         <div>
           <h3 className="text-xs font-bold text-white uppercase tracking-wider">Causal Blame Map</h3>
-          <p className="text-[10px] text-aeres-blue truncate max-w-[200px]">{target.functionName} in {target.filePath.split(/[/\\]/).pop()}</p>
+          <p className="text-[11px] text-aeres-blue truncate max-w-[200px]">{target.functionName} in {target.filePath.split(/[/\\]/).pop()}</p>
         </div>
         <div className="flex items-center gap-2">
           {loading && <div className="w-3 h-3 border-2 border-aeres-violet border-t-transparent rounded-full animate-spin"></div>}
@@ -193,7 +193,7 @@ export default function CausalBlameMap() {
             onClick={() => {
               useStore.setState({ causalTarget: null, activeRightTab: 'chat' })
             }}
-            className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold text-slate-400 hover:text-white bg-slate-800/60 hover:bg-red-500/20 border border-slate-700/50 hover:border-red-500/40 rounded transition-all active:scale-95"
+            className="flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-slate-400 hover:text-white bg-slate-800/60 hover:bg-red-500/20 border border-slate-700/50 hover:border-red-500/40 rounded transition-all active:scale-95"
             title="Close Causal Blame Map"
           >
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -208,14 +208,19 @@ export default function CausalBlameMap() {
             <p className="text-xs text-aeres-red">{error}</p>
           </div>
         )}
+        {data?.whole_file && !error && (
+          <p className="absolute inset-x-0 top-0 z-10 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
+            Git could not follow "{data.function}" by itself. This is the history of the whole file.
+          </p>
+        )}
         <svg ref={svgRef} className="w-full h-full" />
       </div>
 
       {data?.nodes?.length > 0 && (
         <div className={`bg-aeres-surface/40 border-t border-aeres-border transition-all ${showChain ? 'max-h-48 overflow-y-auto p-3' : 'p-2'}`}>
           <div className="flex justify-between items-center mb-2">
-            <h4 className="text-[10px] font-bold text-aeres-muted uppercase">Recent Chain</h4>
-            <button onClick={() => setShowChain(!showChain)} className="text-[10px] font-bold text-aeres-violet hover:text-white transition-colors px-2 py-0.5 rounded bg-aeres-bg/50">
+            <h4 className="text-[11px] font-bold text-aeres-muted uppercase">Recent Chain</h4>
+            <button onClick={() => setShowChain(!showChain)} className="text-[11px] font-bold text-aeres-violet hover:text-white transition-colors px-2 py-0.5 rounded bg-aeres-bg/50">
               {showChain ? 'Hide ↓' : 'Show ↑'}
             </button>
           </div>
@@ -224,13 +229,13 @@ export default function CausalBlameMap() {
               <div className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${n.isCausal ? 'bg-aeres-violet shadow-[0_0_8px_rgba(124,58,237,0.5)]' : 'bg-aeres-border'}`} />
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono text-aeres-text/60">{n.hash}</span>
-                  <span className="text-aeres-text leading-none group-hover:text-white transition-colors text-[11px] font-medium truncate max-w-[220px]">
+                  <span className="text-[11px] font-mono text-aeres-text/60">{n.hash}</span>
+                  <span className="text-aeres-text leading-none group-hover:text-white transition-colors text-[12px] font-medium truncate max-w-[220px]">
                     {n.label}
                   </span>
                 </div>
                 {n.changes?.length > 0 && (
-                  <p className="text-[9px] text-aeres-muted italic">{n.changes.join(', ')}</p>
+                  <p className="text-[11px] text-aeres-muted italic">{n.changes.join(', ')}</p>
                 )}
               </div>
             </div>

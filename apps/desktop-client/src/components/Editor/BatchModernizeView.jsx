@@ -1,7 +1,11 @@
+import { askUser } from '../../utils/ask.js'
 import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { DiffEditor } from '@monaco-editor/react'
 import { CheckCircle2, XCircle, Loader2, FileCode2, PlayCircle, AlertTriangle } from 'lucide-react'
+import { applyWrittenContent, reportError } from '../../utils/fileActions.js'
+import { samePath, sameText } from '../../utils/paths.js'
 import { useStore } from '../../store.js'
+import { uninstallPackage } from '../../utils/packages.js'
 
 export default function BatchModernizeView() {
   const batchState = useStore(s => s.batchModernizeState)
@@ -89,15 +93,21 @@ export default function BatchModernizeView() {
   const handleAccept = useCallback(async () => {
     if (!currentFile || !window.electron) return
     try {
-      if (currentFile.fixedCode) {
-        await window.electron.fs.writeFile(currentFile.path, currentFile.fixedCode)
+      if (!currentFile.fixedCode) throw new Error('There is no new code to save.')
+      const disk = await window.electron.fs.readFile(currentFile.path)
+      const openTabState = useStore.getState().tabs.find(t => samePath(t.path, currentFile.path))
+      if (!sameText(disk, currentFile.originalCode) || openTabState?.isDirty) {
+        const replace = await askUser('This file was edited after the AI read it. Replace those edits with the AI version?')
+        if (!replace) return
       }
+      await window.electron.fs.writeFile(currentFile.path, currentFile.fixedCode)
+      applyWrittenContent(currentFile.path, currentFile.fixedCode)
       setBatchStatus(activeFileIndex, 'accepted')
       if (activeFileIndex < batchState.files.length - 1) {
         setActiveFileIndex(i => i + 1)
       }
     } catch (err) {
-      console.error('Save error:', err)
+      reportError(`Could not save ${currentFile.path}: ${err?.message || err}`)
     }
   }, [currentFile, activeFileIndex, batchState, setBatchStatus])
 
@@ -118,7 +128,7 @@ export default function BatchModernizeView() {
           <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1 flex items-center gap-1.5">
             <span className="text-aeres-violet">⚡</span> Batch Modernize
           </h3>
-          <p className="text-[10px] text-aeres-muted">Dep: <span className="font-mono text-aeres-blue">{batchState.depName}</span></p>
+          <p className={batchState.depName ? 'text-[11px] text-aeres-muted' : 'hidden'}>Dep: <span className="font-mono text-aeres-blue">{batchState.depName}</span></p>
         </div>
         
         <div className="flex-1 overflow-y-auto">
@@ -148,10 +158,10 @@ export default function BatchModernizeView() {
                   {isError && <AlertTriangle size={12} className="text-red-500" />}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className={`text-[11px] truncate font-mono ${isActive ? 'text-white' : 'text-slate-300'}`}>
+                  <div className={`text-[12px] truncate font-mono ${isActive ? 'text-white' : 'text-slate-300'}`}>
                     {file.path.split(/[\\/]/).pop()}
                   </div>
-                  <div className="text-[9px] text-aeres-muted truncate">
+                  <div className="text-[11px] text-aeres-muted truncate">
                     {file.status.toUpperCase()}
                   </div>
                 </div>
@@ -163,42 +173,21 @@ export default function BatchModernizeView() {
         <div className="p-3 border-t border-aeres-border bg-black/10 flex flex-col gap-2">
            {isAllDone ? (
              <>
-               <button 
+               {batchState.depName && <button 
                  onClick={async () => {
-                   if (!window.electron) return;
-                   try {
-                     const rootPath = useStore.getState().rootPath;
-                     const pkgPath = `${rootPath}/package.json`;
-                     const pkgStr = await window.electron.fs.readFile(pkgPath);
-                     const pkg = JSON.parse(pkgStr);
-                     let removed = false;
-                     if (pkg.dependencies && pkg.dependencies[batchState.depName]) {
-                       delete pkg.dependencies[batchState.depName];
-                       removed = true;
-                     }
-                     if (pkg.devDependencies && pkg.devDependencies[batchState.depName]) {
-                       delete pkg.devDependencies[batchState.depName];
-                       removed = true;
-                     }
-                     if (removed) {
-                       await window.electron.fs.writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
-                     }
-                     cancelBatch();
-                   } catch (e) {
-                     console.error('Failed to remove from package.json', e);
-                     cancelBatch();
-                   }
+                   await uninstallPackage(batchState.depName)
+                   cancelBatch()
                  }} 
-                 className="w-full py-1.5 text-[10px] font-bold text-white bg-red-500/80 hover:bg-red-500 rounded transition flex items-center justify-center gap-1.5"
+                 className="w-full py-1.5 text-[11px] font-bold text-white bg-red-500/80 hover:bg-red-500 rounded transition flex items-center justify-center gap-1.5"
                >
                  Uninstall '{batchState.depName}' & Close
-               </button>
-               <button onClick={cancelBatch} className="w-full py-1.5 text-[10px] font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded transition">
+               </button>}
+               <button onClick={cancelBatch} className="w-full py-1.5 text-[11px] font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded transition">
                  Keep & Close
                </button>
              </>
            ) : (
-             <button onClick={cancelBatch} className="w-full py-1.5 text-[10px] font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded transition">
+             <button onClick={cancelBatch} className="w-full py-1.5 text-[11px] font-bold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded transition">
                Cancel Batch
              </button>
            )}
@@ -215,16 +204,16 @@ export default function BatchModernizeView() {
            
            {currentFile && currentFile.status === 'review' && (
              <div className="flex items-center gap-2">
-               <button onClick={handleReject} className="flex items-center gap-1.5 px-3 py-1 rounded bg-red-500/20 text-red-400 hover:bg-red-500/30 transition text-[11px] font-bold">
+               <button onClick={handleReject} className="flex items-center gap-1.5 px-3 py-1 rounded bg-red-500/20 text-red-400 hover:bg-red-500/30 transition text-[12px] font-bold">
                  <XCircle size={12} /> Reject
                </button>
-               <button onClick={handleAccept} className="flex items-center gap-1.5 px-4 py-1 rounded bg-green-500/20 text-green-400 hover:bg-green-500/30 transition text-[11px] font-bold">
+               <button onClick={handleAccept} className="flex items-center gap-1.5 px-4 py-1 rounded bg-green-500/20 text-green-400 hover:bg-green-500/30 transition text-[12px] font-bold">
                  <CheckCircle2 size={12} /> Accept Change
                </button>
              </div>
            )}
-           {currentFile && currentFile.status === 'accepted' && <span className="text-[11px] font-bold text-green-500 flex items-center gap-1"><CheckCircle2 size={12}/> ACCEPTED</span>}
-           {currentFile && currentFile.status === 'rejected' && <span className="text-[11px] font-bold text-red-500 flex items-center gap-1"><XCircle size={12}/> REJECTED</span>}
+           {currentFile && currentFile.status === 'accepted' && <span className="text-[12px] font-bold text-green-500 flex items-center gap-1"><CheckCircle2 size={12}/> ACCEPTED</span>}
+           {currentFile && currentFile.status === 'rejected' && <span className="text-[12px] font-bold text-red-500 flex items-center gap-1"><XCircle size={12}/> REJECTED</span>}
         </div>
 
         {/* Diff Editor */}
@@ -255,7 +244,7 @@ export default function BatchModernizeView() {
             <div className="absolute inset-0 flex flex-col items-center justify-center text-red-500">
                <AlertTriangle size={32} className="mb-2 opacity-50" />
                <p className="text-xs font-bold">Failed to process file</p>
-               <p className="text-[10px] mt-1 text-red-400/70 max-w-sm text-center">{currentFile.errorMsg}</p>
+               <p className="text-[11px] mt-1 text-red-400/70 max-w-sm text-center">{currentFile.errorMsg}</p>
             </div>
           ) : (
              <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-xs">
@@ -268,7 +257,7 @@ export default function BatchModernizeView() {
             <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px] flex flex-col items-center justify-center z-20 pointer-events-none">
                <Loader2 size={32} className="text-aeres-violet animate-spin mb-3" />
                <p className="text-sm font-bold text-white shadow-black drop-shadow-md">AI Modernizing Code...</p>
-               <p className="text-[10px] text-slate-300 mt-1 shadow-black drop-shadow-md">Analyzing AST & applying migrations</p>
+               <p className="text-[11px] text-slate-300 mt-1 shadow-black drop-shadow-md">Analyzing AST & applying migrations</p>
             </div>
           )}
         </div>

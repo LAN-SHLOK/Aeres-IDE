@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
-import { readTextFile, writeTextFile, mkdir, rename, remove, exists, readDir } from '@tauri-apps/plugin-fs'
-import { open as dialogOpen } from '@tauri-apps/plugin-dialog'
+import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialog'
 import { type as osType, platform as osPlatform } from '@tauri-apps/plugin-os'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { aiHeaders } from './utils/aiProviders.js'
 
 // Cache platform info synchronously at load time
 let _isMac = false
@@ -14,9 +14,81 @@ try {
   console.warn('[tauri-bridge] Could not detect OS type:', e)
 }
 
+// Secret shared with the backend for this session. The backend refuses calls without it,
+// so web pages and other programs cannot use its API. Empty when the backend runs by hand.
+const sessionToken = await invoke('get_backend_token').catch(() => '')
+let backendPort = null
+const plainFetch = window.fetch.bind(window)
+window.fetch = async (input, init) => {
+  const url = typeof input === 'string' ? input : input?.url || String(input)
+  const [, port, path] = /^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)(\/[^?]*)/.exec(url) || []
+  if (!port) return plainFetch(input, init)
+  if (!backendPort) backendPort = await invoke('get_backend_port').catch(() => null)
+  if (Number(port) !== backendPort) return plainFetch(input, init) // the user's own local server
+  const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined))
+  if (sessionToken) headers.set('x-aeres-token', sessionToken)
+  if (isAiCall(path)) for (const [name, value] of Object.entries(currentAiHeaders())) headers.set(name, value)
+  return plainFetch(input, { ...init, headers })
+}
+
+// Passwords and tokens live in the password store of the system. They are read once at start,
+// so the rest of the app can use them without waiting.
+const secretCache = {}
+let secretStoreWorks = true
+const setSecret = async (name, value) => {
+  secretCache[name] = value || ''
+  await invoke('set_secret', { name, value: value || '' })
+}
+
+/** Older versions kept these as plain text in localStorage: move them once. */
+async function moveOldSecret(name, value, forget) {
+  if (value && !secretCache[name]) await setSecret(name, value)
+  forget()
+}
+
+async function loadSecrets() {
+  const readState = () => { try { return JSON.parse(localStorage.getItem('aeres-ide-state')) } catch { return null } }
+  try {
+    for (const name of ['login', 'git', 'groq', 'ai']) secretCache[name] = (await invoke('get_secret', { name })) || ''
+    await moveOldSecret('login', localStorage.getItem('aeres-token'), () => localStorage.removeItem('aeres-token'))
+    await moveOldSecret('git', localStorage.getItem('aeres-git-auth'), () => localStorage.removeItem('aeres-git-auth'))
+    await moveOldSecret('groq', readState()?.state?.editorSettings?.groqApiKey, () => {
+      const saved = readState()
+      if (!saved?.state?.editorSettings?.groqApiKey) return
+      delete saved.state.editorSettings.groqApiKey
+      localStorage.setItem('aeres-ide-state', JSON.stringify(saved))
+    })
+  } catch (e) {
+    // No password store (some Linux systems): keep working, but only until the app closes
+    secretStoreWorks = false
+    secretCache.login ||= localStorage.getItem('aeres-token') || ''
+    secretCache.git ||= localStorage.getItem('aeres-git-auth') || ''
+    secretCache.groq ||= readState()?.state?.editorSettings?.groqApiKey || ''
+    console.warn('[secrets] The system password store is not available:', e)
+  }
+}
+await loadSecrets()
+
+// Which AI to use. The store sends its setting here at start and after every change.
+let aiChoice = null
+const readAiKeys = () => {
+  try { return { ...JSON.parse(secretCache.ai || '{}'), groq: secretCache.groq } } catch { return { groq: secretCache.groq } }
+}
+const currentAiHeaders = () => aiHeaders(aiChoice, readAiKeys())
+// The key goes only with calls that need it
+const isAiCall = (endpoint) => /^\/api\/(ai|rag|analyze|catalyst|git\/generate-commit)/.test(endpoint)
+
+function reportRateLimit(message) {
+  if (/\b429\b|rate.?limit/i.test(message || '')) window.dispatchEvent(new CustomEvent('aeres:rate-limit-hit'))
+}
+
+let agentAbort = null
+
 /**
  * Proxy fetch to the Python backend sidecar via its dynamic port.
  */
+let watchedPath = null
+
 async function fetchProxy(endpoint, method = 'GET', body = null, retries = 5) {
   try {
     let port = 8008;
@@ -27,21 +99,6 @@ async function fetchProxy(endpoint, method = 'GET', body = null, retries = 5) {
     }
     const url = `http://127.0.0.1:${port}${endpoint}`
     const opts = { method, headers: { 'Content-Type': 'application/json' } }
-    
-    let groqApiKey = ''
-    try {
-      const stateStr = localStorage.getItem('aeres-ide-state')
-      if (stateStr) {
-        const parsed = JSON.parse(stateStr)
-        if (parsed?.state?.editorSettings?.groqApiKey) {
-          groqApiKey = parsed.state.editorSettings.groqApiKey
-        }
-      }
-    } catch (e) {}
-    
-    if (groqApiKey) {
-      opts.headers['x-groq-api-key'] = groqApiKey
-    }
 
     if (body) opts.body = JSON.stringify(body)
     
@@ -59,17 +116,19 @@ async function fetchProxy(endpoint, method = 'GET', body = null, retries = 5) {
       throw err;
     }
     
+    const text = await res.text()
     let data
     try {
-      data = await res.json()
-    } catch(e) {
-      const text = await res.text()
-      if (!res.ok) throw new Error(text || res.statusText)
+      data = JSON.parse(text)
+    } catch {
+      if (!res.ok) throw new Error(text.slice(0, 300) || res.statusText || `HTTP ${res.status}`)
       return text
     }
 
     if (!res.ok) {
-      throw new Error(data.detail || data.error || data.message || `HTTP ${res.status} ${res.statusText}`)
+      const message = data.detail || data.error || data.message || `HTTP ${res.status} ${res.statusText}`
+      if (!endpoint.endsWith('/autocomplete')) reportRateLimit(res.status === 429 ? '429' : String(message))
+      throw new Error(message)
     }
     return data
   } catch (e) {
@@ -143,6 +202,22 @@ async function applyAgentEdit({ tool, args = {}, rootPath = '' }) {
 }
 
 window.electron = {
+  ai: {
+    choose: (choice) => { aiChoice = choice },
+    getKey: (provider) => readAiKeys()[provider] || '',
+    setKey: (provider, key) => (provider === 'groq'
+      ? window.electron.secrets.set('groq', key)
+      : window.electron.secrets.set('ai', JSON.stringify({ ...readAiKeys(), groq: undefined, [provider]: key || undefined }))),
+    models: () => fetchProxy('/api/ai/models'),
+    test: () => fetchProxy('/api/ai/test'),
+  },
+
+  secrets: {
+    get: (name) => secretCache[name] || '',
+    set: (name, value) => setSecret(name, value).catch((e) => console.error('[secrets] Could not save:', e)),
+    works: () => secretStoreWorks,
+  },
+
   isMac: _isMac,
   platform: _platform === 'windows' ? 'win32' : _platform,
 
@@ -169,7 +244,7 @@ window.electron = {
     },
     getStatus: async () => {
       try {
-        const token = localStorage.getItem('aeres-token')
+        const token = secretCache.login
         const email = localStorage.getItem('aeres-email')
         if (token && email) {
           return { authenticated: true, email }
@@ -180,14 +255,22 @@ window.electron = {
       return { authenticated: false, email: null }
     },
     saveToken: async (token, email) => {
-      localStorage.setItem('aeres-token', token)
+      await window.electron.secrets.set('login', token)
       localStorage.setItem('aeres-email', email)
     },
     logout: async () => {
-      localStorage.removeItem('aeres-token')
+      await window.electron.secrets.set('login', '')
       localStorage.removeItem('aeres-email')
     },
+    // Remembers for 15 minutes that a login was started here (a reload must not lose it)
+    startLogin: () => localStorage.setItem('aeres-login-started', String(Date.now())),
+    takeLoginRequest: () => {
+      const started = Number(localStorage.getItem('aeres-login-started'))
+      localStorage.removeItem('aeres-login-started')
+      return Date.now() - started < 15 * 60 * 1000
+    },
     openBrowser: async (source) => {
+      window.electron.auth.startLogin()
       // Open the web-frontend auth page in the user's default browser
       try {
         const { open } = await import('@tauri-apps/plugin-shell')
@@ -211,6 +294,8 @@ window.electron = {
 
   // Sidecar (Python backend)
   sidecar: {
+    wsUrl: (backendUrl, path) =>
+      `${backendUrl.replace(/^http/, 'ws')}${path}${sessionToken ? `?token=${encodeURIComponent(sessionToken)}` : ''}`,
     getPort: async () => {
       try {
         return await invoke('get_backend_port')
@@ -247,6 +332,24 @@ window.electron = {
       } catch (e) {
         console.error('[window.close] Error:', e)
       }
+    },
+    onCloseRequested: (canClose) => {
+      let asking = false
+      const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+        if (asking) return event.preventDefault() // X was pressed again while a question is open
+        asking = true
+        try {
+          if (!(await canClose())) event.preventDefault()
+        } finally {
+          asking = false
+        }
+      })
+      return () => { unlisten.then((off) => off()) }
+    },
+    // Like VS Code: every level is 20% larger
+    setZoom: async (level) => {
+      const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+      await getCurrentWebview().setZoom(1.2 ** Math.max(-5, Math.min(5, level || 0)))
     },
     toggleFullScreen: async () => {
       try {
@@ -301,18 +404,12 @@ window.electron = {
         return true
       } catch (e) {
         console.error('[fs.rename] Error:', e)
-        return false
+        throw e
       }
     },
-    delete: async (path) => {
-      try {
-        await invoke('delete_path', { path })
-        return true
-      } catch (e) {
-        console.error('[fs.delete] Error:', e)
-        return false
-      }
-    },
+    /** Moves to the Recycle Bin. Throws when that is not possible. */
+    delete: (path, permanent = false) => invoke('delete_path', { path, permanent }),
+    copy: (from, to) => invoke('copy_path', { from, to }),
     exists: async (path) => {
       try {
         return await invoke('path_exists', { path })
@@ -336,6 +433,8 @@ window.electron = {
         return null
       }
     },
+    openFile: () => dialogOpen({ multiple: false, directory: false }),
+    saveDialog: (defaultPath) => dialogSave({ defaultPath }),
     openExternal: async (url) => {
       try {
         const { open } = await import('@tauri-apps/plugin-shell')
@@ -344,43 +443,30 @@ window.electron = {
         console.error('[fs.openExternal] Error:', e)
       }
     },
-    reveal: async (filePath) => {
-      try {
-        const { open } = await import('@tauri-apps/plugin-shell')
-        // Open the parent directory of the file
-        const sep = filePath.includes('\\') ? '\\' : '/'
-        const parentDir = filePath.substring(0, filePath.lastIndexOf(sep))
-        if (parentDir) {
-          await open(parentDir)
-        }
-      } catch (e) {
-        console.error('[fs.reveal] Error:', e)
-      }
-    },
+    reveal: (path) => invoke('open_path', { path, reveal: true }),
+    openWithDefault: (path) => invoke('open_path', { path, reveal: false }),
     searchInProject: async (opts) => {
       try {
-        const results = await invoke('search_in_project', { 
-          path: opts.rootPath, 
+        return await invoke('search_in_project', {
+          path: opts.rootPath,
           query: opts.query,
           matchCase: !!opts.matchCase,
           useRegex: !!opts.useRegex
-        })
-        return { results }
+        }) // { results, truncated }
       } catch (e) {
         console.error('[fs.searchInProject] Error:', e)
-        return { results: [] }
+        return { results: [], error: String(e?.message || e) }
       }
     },
+    // Every window gets the event, with the folder that changed
     onChanged: (cb) => {
-      let unlistenPromise = import('@tauri-apps/api/event').then(({ listen }) => {
-        return listen('tauri://file-changed', () => cb())
-      })
-      return () => {
-        unlistenPromise.then(u => u && u())
-      }
+      const unlistenPromise = import('@tauri-apps/api/event').then(({ listen }) =>
+        listen('tauri://file-changed', (event) => { if (!watchedPath || event.payload === watchedPath) cb() }))
+      return () => { unlistenPromise.then(u => u && u()) }
     },
     watchProject: async (path) => {
       try {
+        watchedPath = path
         await invoke('watch_project', { path })
       } catch (e) {
         console.error('[fs.watchProject] Error:', e)
@@ -392,7 +478,7 @@ window.electron = {
   terminal: {
     create: async (opts) => {
       try {
-        return await invoke('create_terminal', { cwd: opts?.cwd || null })
+        return await invoke('create_terminal', { cwd: opts?.cwd || null, shell: opts?.shell || null, python: opts?.env?.path || null })
       } catch (e) {
         console.error('[terminal.create] Error:', e)
         throw e
@@ -419,22 +505,29 @@ window.electron = {
         console.error('[terminal.kill] Error:', e)
       }
     },
-    onData: (id, cb) => {
-      if (!cb || !id) return () => {}
-      let unlistenPromise = import('@tauri-apps/api/event').then(({ listen }) => {
-        return listen(`terminal:data:${id}`, (event) => cb(event.payload))
-      })
-      return () => {
-        unlistenPromise.then(u => u && u())
+    /** Shows everything the terminal printed, from its start. `onExit` gets the exit code. */
+    attach: (id, onData, onExit) => {
+      let stopped = false
+      let shown = null // how much of the output is on the screen; null until the history is there
+      const early = []
+      const show = ({ data, end }) => {
+        if (shown === null) return early.push({ data, end })
+        if (end > shown) { shown = end; onData(data) }
       }
-    },
-    onExit: (id, cb) => {
-      if (!id) return () => {}
-      let unlistenPromise = import('@tauri-apps/api/event').then(({ listen }) => {
-        return listen(`terminal:exit:${id}`, (event) => cb({ exitCode: event.payload?.code || 0 }))
-      })
+      const ready = import('@tauri-apps/api/event').then(({ listen }) => Promise.all([
+        listen(`terminal:data:${id}`, (event) => show(event.payload)),
+        listen(`terminal:exit:${id}`, (event) => onExit(event.payload.code)),
+      ]))
+      ready.then(() => invoke('attach_terminal', { id })).then((history) => {
+        if (stopped || !history) return
+        shown = history.end
+        onData(history.data)
+        early.forEach(show)
+        if (history.exitCode !== null) onExit(history.exitCode)
+      }).catch((e) => console.warn('[terminal.attach]', e))
       return () => {
-        unlistenPromise.then(u => u && u())
+        stopped = true
+        ready.then((offs) => offs.forEach((off) => off?.()))
       }
     },
     getAvailableShells: async () => {
@@ -454,9 +547,7 @@ window.electron = {
   analyze: {
     contractGenerate: async (opts) => await fetchProxy('/api/contracts/generate', 'POST', opts),
     contractSummary: async (path) => await fetchProxy(`/api/contracts/summary?file_path=${encodeURIComponent(path)}`, 'GET'),
-    mutationResults: async (path) => await fetchProxy(`/api/mutations/results?file_path=${encodeURIComponent(path)}`, 'GET'),
-    runMutation: async (opts) => await fetchProxy('/api/mutations/run', 'POST', opts),
-    scanDeps: async (path) => await fetchProxy('/api/deps/scan', 'POST', { root_path: path }),
+    importGraph: async (rootPath) => await fetchProxy('/api/analyze/imports', 'POST', { root_path: rootPath }),
     healthScan: async (opts) => await fetchProxy('/api/analyze/health', 'POST', opts),
     callGraph: async (filePath, rootPath) => await fetchProxy(`/api/analyze/call_graph?file_path=${encodeURIComponent(filePath)}&root_path=${encodeURIComponent(rootPath)}`, 'GET'),
     autocomplete: async (opts) => await fetchProxy('/api/rag/autocomplete', 'POST', opts),
@@ -466,17 +557,7 @@ window.electron = {
         try { port = await invoke('get_backend_port') } catch(e) {}
         const url = `http://127.0.0.1:${port}/api/analyze/modernize`
         
-        let groqApiKey = ''
-        try {
-          const stateStr = localStorage.getItem('aeres-ide-state')
-          if (stateStr) {
-            const parsed = JSON.parse(stateStr)
-            if (parsed?.state?.editorSettings?.groqApiKey) groqApiKey = parsed.state.editorSettings.groqApiKey
-          }
-        } catch (e) {}
-        
         const headers = { 'Content-Type': 'application/json' }
-        if (groqApiKey) headers['x-groq-api-key'] = groqApiKey
 
         const payload = { content: code, path: path }
         if (depName) payload.dep_name = depName
@@ -511,6 +592,7 @@ window.electron = {
         }
       } catch (e) {
         console.error('Modernize stream error:', e)
+        if (onData) onData({ type: 'error', message: `Lost the connection to the AI: ${e.message}` })
       }
     }
   },
@@ -518,7 +600,10 @@ window.electron = {
   // Radar
   radar: {
     scan: async (opts) => await fetchProxy('/api/deps/scan', 'POST', opts),
-    getNotes: async (opts) => await fetchProxy('/api/deps/notes', 'POST', opts)
+    getNotes: async (opts) => await fetchProxy('/api/deps/notes', 'POST', opts),
+    fingerprint: async (rootPath) => await fetchProxy('/api/deps/fingerprint', 'POST', { root_path: rootPath }),
+    docsScan: async () => await fetchProxy('/api/deps/docs-scan', 'GET'),
+    startDocsScan: async () => await fetchProxy('/api/deps/docs-scan', 'POST', {})
   },
 
   // Sessions (Tauri local storage)
@@ -551,9 +636,14 @@ window.electron = {
       try {
         const { writeTextFile: wf, mkdir: mk, BaseDirectory } = await import('@tauri-apps/plugin-fs')
         await mk('.aeres/sessions', { baseDir: BaseDirectory.AppLocalData, recursive: true })
-        await wf(`.aeres/sessions/${name}.json`, JSON.stringify(state), { baseDir: BaseDirectory.AppLocalData })
+        // The name becomes a file name
+        const id = name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+|\.+$/g, '_').slice(0, 100)
+        if (!id) return { error: 'Enter a name' }
+        await wf(`.aeres/sessions/${id}.json`, JSON.stringify({ ...state, name, savedAt: Date.now() }), { baseDir: BaseDirectory.AppLocalData })
+        return { id }
       } catch (e) {
         console.error('[sessions.save] Error:', e)
+        return { error: e?.message || String(e) }
       }
     },
     load: async (id) => {
@@ -561,7 +651,7 @@ window.electron = {
         const { readTextFile: rf, BaseDirectory } = await import('@tauri-apps/plugin-fs')
         const data = await rf(`.aeres/sessions/${id}.json`, { baseDir: BaseDirectory.AppLocalData })
         return JSON.parse(data)
-      } catch (e) { return {} }
+      } catch (e) { return null }
     },
     delete: async (id) => {
       try {
@@ -580,10 +670,12 @@ window.electron = {
   git: {
     causalChain: async (opts) => await fetchProxy('/api/git/causal-chain', 'POST', opts),
     blameLine: async (rootPath, file, line) => await fetchProxy(`/api/git/blame?path=${encodeURIComponent(rootPath)}&file=${encodeURIComponent(file)}&line=${line}`, 'GET').then(res => res.blame),
-    diff: async (rootPath, file) => await fetchProxy(`/api/git/diff?path=${encodeURIComponent(rootPath)}&file=${encodeURIComponent(file || '')}`, 'GET').then(res => res.diff || ''),
+    diff: async (rootPath, file, staged) => await fetchProxy(`/api/git/diff?path=${encodeURIComponent(rootPath)}&file=${encodeURIComponent(file || '')}&staged=${!!staged}`, 'GET').then(res => res.diff || ''),
     generateCommit: async (diff) => await fetchProxy('/api/git/generate-commit', 'POST', { diff }).then(res => res.message || ''),
-    branches: async (rootPath) => await fetchProxy(`/api/git/branches?path=${encodeURIComponent(rootPath)}`, 'GET').then(res => res.branches || []),
+    branches: async (rootPath) => await fetchProxy(`/api/git/branches?path=${encodeURIComponent(rootPath)}`, 'GET'),
     log: async (rootPath, n) => await fetchProxy(`/api/git/log?path=${encodeURIComponent(rootPath)}&n=${n || 30}`, 'GET').then(res => res.log || []),
+    graph: async (rootPath, n, all) => await fetchProxy(`/api/git/graph?path=${encodeURIComponent(rootPath)}&n=${n}&all=${!!all}`, 'GET'),
+    commitFiles: async (rootPath, commit) => await fetchProxy(`/api/git/commit-files?path=${encodeURIComponent(rootPath)}&commit=${commit}`, 'GET').then(res => res.files),
     init: async (rootPath) => await fetchProxy('/api/git/init', 'POST', { path: rootPath }),
     status: async (rootPath) => await fetchProxy(`/api/git/status?path=${encodeURIComponent(rootPath)}`, 'GET'),
     createBranch: async (rootPath, name, checkout) => await fetchProxy('/api/git/create_branch', 'POST', { path: rootPath, name, checkout }),
@@ -593,10 +685,14 @@ window.electron = {
     fetch: async (rootPath, auth) => await fetchProxy('/api/git/fetch', 'POST', { path: rootPath, ...(auth || {}) }),
     stage: async (rootPath, files) => await fetchProxy('/api/git/stage', 'POST', { path: rootPath, files }),
     unstage: async (rootPath, files) => await fetchProxy('/api/git/unstage', 'POST', { path: rootPath, files }),
-    commit: async (rootPath, message) => await fetchProxy('/api/git/commit', 'POST', { path: rootPath, message }),
+    commit: async (rootPath, message, amend) => await fetchProxy('/api/git/commit', 'POST', { path: rootPath, message, amend: !!amend }),
+    uploadCheck: async (rootPath) => await fetchProxy(`/api/git/upload_check?path=${encodeURIComponent(rootPath)}`, 'GET'),
+    addIgnores: async (rootPath) => await fetchProxy('/api/git/add_ignores', 'POST', { path: rootPath }),
     stash: async (rootPath) => await fetchProxy('/api/git/stash', 'POST', { path: rootPath }),
     stashPop: async (rootPath) => await fetchProxy('/api/git/stash_pop', 'POST', { path: rootPath }),
     discardFile: async (rootPath, file) => await fetchProxy('/api/git/discard', 'POST', { path: rootPath, file }),
+    resolve: async (rootPath, file, side) => await fetchProxy('/api/git/resolve', 'POST', { path: rootPath, file, side }),
+    mergeAbort: async (rootPath) => await fetchProxy('/api/git/merge_abort', 'POST', { path: rootPath }),
     setConfig: async (rootPath, name, email) => await fetchProxy('/api/git/config', 'POST', { path: rootPath, name, email }),
     addRemote: async (rootPath, url) => await fetchProxy('/api/git/add_remote', 'POST', { path: rootPath, url })
   },
@@ -611,34 +707,37 @@ window.electron = {
   // RAG / AI Agent
   rag: {
     applyAgentEdit,
+    resolvePath: resolveAgentPath,
     agentEdit: async (opts) => await fetchProxy('/api/rag/agent-edit', 'POST', opts),
-    query: async (question, context) => await fetchProxy('/api/rag/query', 'POST', { question, context }),
+    query: async (question, context, { rootPath, history } = {}) =>
+      await fetchProxy('/api/rag/query', 'POST', { question, context, root_path: rootPath || null, history: history || [] }),
+    autocomplete: async ({ filePath, ...opts }) => await fetchProxy('/api/rag/autocomplete', 'POST', { ...opts, file_path: filePath || '' }),
+    interrupt: () => agentAbort?.abort(),
     onAgentStep: (cb) => {
       window.__aeresRagStreamCb = cb
       return () => { window.__aeresRagStreamCb = null }
     },
-    agentStream: async (opts) => {
+    agentStream: async ({ filePath, rootPath, ...opts }) => {
+      agentAbort?.abort()
+      const abort = new AbortController()
+      agentAbort = abort
+      const emit = (step) => {
+        if (agentAbort !== abort) return
+        if (step.type === 'error') reportRateLimit(step.content)
+        window.__aeresRagStreamCb?.(step)
+      }
       try {
         let port = 8000;
         try { port = await invoke('get_backend_port') } catch(e) {}
         const url = `http://127.0.0.1:${port}/api/rag/agent-stream`
         
-        let groqApiKey = ''
-        try {
-          const stateStr = localStorage.getItem('aeres-ide-state')
-          if (stateStr) {
-            const parsed = JSON.parse(stateStr)
-            if (parsed?.state?.editorSettings?.groqApiKey) groqApiKey = parsed.state.editorSettings.groqApiKey
-          }
-        } catch (e) {}
-        
         const headers = { 'Content-Type': 'application/json' }
-        if (groqApiKey) headers['x-groq-api-key'] = groqApiKey
 
         const res = await fetch(url, {
           method: 'POST',
           headers,
-          body: JSON.stringify(opts)
+          signal: abort.signal,
+          body: JSON.stringify({ ...opts, file_path: filePath || '', root_path: rootPath || '' })
         })
         
         if (!res.ok) {
@@ -659,13 +758,22 @@ window.electron = {
             if (line.startsWith('data: ')) {
               try {
                 const data = JSON.parse(line.substring(6))
-                if (window.__aeresRagStreamCb) window.__aeresRagStreamCb(data)
+                emit(data)
               } catch (e) {}
             }
           }
         }
       } catch (e) {
-        console.error('Agent stream error:', e)
+        if (!abort.signal.aborted) {
+          console.error('Agent stream error:', e)
+          emit({ type: 'error', content: `Lost the connection to the agent: ${e.message}` })
+        }
+      } finally {
+        if (agentAbort === abort) {
+          agentAbort = null
+          // The chat waits for this. A second "done" changes nothing.
+          emit({ type: 'done' })
+        }
       }
     }
   },
@@ -700,7 +808,6 @@ window.electron = {
   // Temporal
   temporal: {
     getFile: async (path) => await fetchProxy(`/api/perf/temporal_file?file_path=${encodeURIComponent(path)}`, 'GET'),
-    wrapPython: async () => "",
     onUpdate: (filePath, cb) => {
       // Poll the temporal endpoint for live updates
       let active = true

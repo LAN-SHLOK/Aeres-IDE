@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useStore } from '../../store.js'
 
 export default function WebPreviewPanel() {
@@ -40,12 +40,18 @@ export default function WebPreviewPanel() {
     }
     
     if (!found) {
-      alert("Could not detect any active dev servers on standard ports (3000, 5173, 8080, etc). Make sure your app is running.")
+      useStore.getState().showToast('No running web app was found on the usual ports (3000, 5173, 8080 and others). Start your app first.', 'error')
     }
     setIsDetecting(false)
   }
 
   const iframeRef = useRef(null)
+  const backendUrl = useStore((s) => s.backendUrl) || 'http://127.0.0.1:8008'
+  const [previewKey, setPreviewKey] = useState('')
+  useEffect(() => {
+    if (!useProxy) return
+    fetch(`${backendUrl}/api/preview-key`).then((r) => r.json()).then((d) => setPreviewKey(d.key || '')).catch(() => {})
+  }, [useProxy, backendUrl])
 
   const handleRefresh = () => {
     if (iframeRef.current) {
@@ -230,11 +236,12 @@ export default function WebPreviewPanel() {
           {url ? (
             <iframe
               ref={iframeRef}
-              src={useProxy ? `${useStore.getState().backendUrl || 'http://127.0.0.1:8008'}/api/proxy/?target=${encodeURIComponent(url)}` : url}
+              src={!useProxy ? url : previewKey ? `${backendUrl}/api/proxy/?key=${encodeURIComponent(previewKey)}&target=${encodeURIComponent(url)}` : 'about:blank'}
               title="Aeres Live Preview"
               className={`w-full h-full border-none outline-none z-10 bg-white ${isPanning ? 'pointer-events-none' : ''}`}
               style={{ borderRadius: device !== 'desktop' ? '1.5rem' : '0px' }}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+              // Proxied pages load from the backend address, so they must not count as the same site as its API
+              sandbox={`allow-scripts allow-forms allow-popups${useProxy ? '' : ' allow-same-origin'}`}
             />
           ) : (
             <div 
@@ -251,7 +258,7 @@ export default function WebPreviewPanel() {
       </div>
       
       {/* 3. Footer Bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-t border-slate-800 bg-[#0d0e15] shrink-0 text-[10px] text-slate-500 select-none">
+      <div className="flex items-center justify-between px-3 py-1.5 border-t border-slate-800 bg-[#0d0e15] shrink-0 text-[11px] text-slate-500 select-none">
          <div className="flex items-center gap-2">
            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
            <span className="font-bold uppercase tracking-wider">Device Lab Active</span>

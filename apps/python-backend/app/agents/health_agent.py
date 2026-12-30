@@ -5,12 +5,11 @@ import asyncio
 import re
 import fnmatch
 from typing import List, Dict, Any
-from app.rag_engine.groq_gateway import groq_complete
-from app.core.config import settings
+from app.rag_engine.ai_gateway import ai_complete
 
 logger = logging.getLogger(__name__)
 
-async def scan_workspace_health(root_path: str, api_key: str = None) -> Dict[str, Any]:
+async def scan_workspace_health(root_path: str) -> Dict[str, Any]:
     """
     Scans the workspace for security vulnerabilities, code smells, and performance issues.
     Returns a structured dict with health_score and issues.
@@ -18,7 +17,7 @@ async def scan_workspace_health(root_path: str, api_key: str = None) -> Dict[str
     if not os.path.isdir(root_path):
         return {"health_score": 100, "issues": [{"severity": "info", "message": "Invalid workspace path", "file": root_path, "suggested_fix": ""}]}
 
-    # 1. Collect key files to scan (up to 5 to avoid massive context)
+    # 1. Collect key files to scan (the AI reads only as much as fits)
     target_files = []
     skip_dirs = {".git", "node_modules", "venv", ".venv", "__pycache__", "dist", "build", ".next"}
     valid_exts = {".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".php", ".html", ".env", ".env.local", ".env.example"}
@@ -64,16 +63,17 @@ async def scan_workspace_health(root_path: str, api_key: str = None) -> Dict[str
                         continue
                 
                 target_files.append(fp)
-                if len(target_files) >= 25:
-                    break
-        if len(target_files) >= 25:
-            break
+
+    # Entry points and code that handles logins or data matter more than the rest
+    important = re.compile(r"(main|index|app|server|auth|login|user|db|database|api|route|config|\\.env)", re.IGNORECASE)
+    target_files.sort(key=lambda f: (not important.search(os.path.basename(f)), f.count(os.sep)))
 
     if not target_files:
         return {"health_score": 100, "issues": [{"severity": "info", "message": "No source files found to scan", "file": root_path, "suggested_fix": ""}]}
 
     # 2. Read contents
     combined_context = ""
+    files_read = 0
     total_chars = 0
     MAX_CHARS = 12000
     
@@ -93,10 +93,11 @@ async def scan_workspace_health(root_path: str, api_key: str = None) -> Dict[str
                 added_text = f"--- FILE: {rel_path} ---\n{content}\n\n"
                 combined_context += added_text
                 total_chars += len(added_text)
+                files_read += 1
         except Exception as e:
             logger.warning(f"Could not read {fp}: {e}")
 
-    # 3. Prompt Groq
+    # 3. Ask the AI
     system_prompt = (
         "You are Aeres IDE's elite Code Health & Security Scanner. "
         "Analyze the provided source code files for: "
@@ -127,13 +128,12 @@ async def scan_workspace_health(root_path: str, api_key: str = None) -> Dict[str
 
     try:
         raw_resp = await asyncio.wait_for(
-            groq_complete(
+            ai_complete(
                 system=system_prompt,
                 user=user_prompt,
                 max_tokens=2000,
                 temperature=0.1,
-                model=settings.GROQ_FAST_MODEL,
-                api_key=api_key
+                intelligence_level="fast"
             ),
             timeout=45.0
         )
@@ -150,19 +150,20 @@ async def scan_workspace_health(root_path: str, api_key: str = None) -> Dict[str
         # Ensure schema
         if "health_score" not in result or "issues" not in result:
             raise ValueError("Invalid schema")
-            
-        return result
+
+        return {**result, "files_read": files_read, "files_total": len(target_files)}
     except Exception as e:
         logger.error(f"[HealthAgent] Failed to analyze workspace: {e}")
         # Fallback
         return {
-            "health_score": 85,
+            "health_score": None,
+            "error": f"The AI scan did not finish: {e}",
             "issues": [
                 {
                     "severity": "warning",
                     "message": f"Health scanner encountered an AI processing error: {str(e)}",
                     "file": "System",
-                    "suggested_fix": "Check backend logs or Groq API key."
+                    "suggested_fix": "Check Settings > AI, then scan again."
                 }
             ]
         }

@@ -1,5 +1,8 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { detectLanguage } from './utils/langDetect.js'
+import { baseName, isAbsolutePath, isDatabaseFile, pathKey, samePath, sameText } from './utils/paths.js'
+import { isTrusted } from './utils/trust.js'
 
 let _tabIdCounter = 0
 
@@ -20,6 +23,7 @@ export const useStore = create(
       rootPath: null,
       fileTree: null,
       comparePath: null,
+      fileClipboard: null, // { path, name, cut } from the Explorer menu
       explorerOpenPaths: [], // array of paths to keep expanded
       setRootPath: (p) => set({ rootPath: p }),
       setFileTree: (t) => set({ fileTree: t }),
@@ -36,6 +40,9 @@ export const useStore = create(
       paletteOpen: false,
       setPaletteOpen: (open) => set({ paletteOpen: open }),
       keybindingsOpen: false,
+      toast: null, // { text, type: 'info' | 'error' }
+      showToast: (text, type = 'info') => set({ toast: { text, type } }),
+      gitRequest: null, // 'push' | 'pull' | 'fetch', carried out by the Git panel
       setKeybindingsOpen: (open) => set({ keybindingsOpen: open }),
 
       // TABS
@@ -49,7 +56,7 @@ export const useStore = create(
 
       openTab: (file) => {
         const state = get()
-        const existing = state.tabs.find((t) => t.path === file.path)
+        const existing = state.tabs.find((t) => samePath(t.path, file.path))
         if (existing) {
           // Update the line number even for existing tabs
           const updatedTabs = state.tabs.map(t => 
@@ -59,10 +66,36 @@ export const useStore = create(
           return existing.id
         }
         const id = `tab_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
-        const tab = { id, ...file, isDirty: false, isPinned: false, line: file.line || 1 }
+        const name = file.name || baseName(file.path)
+        const tab = {
+          ...file, id, name, language: file.language || detectLanguage(name),
+          savedContent: file.content, isDirty: false, isPinned: false, line: file.line || 1,
+        }
         set({ tabs: [...state.tabs, tab], activeTabId: id })
+        if (file.content === undefined) get().loadTabContent(id)
         return id
       },
+
+      // Tabs opened without text (from a panel or a session) must show the real file, never a blank one
+      loadTabContent: async (id) => {
+        const tab = get().tabs.find((t) => t.id === id)
+        if (!tab || !isAbsolutePath(tab.path) || isDatabaseFile(tab.path) || !window.electron?.fs) return
+        try {
+          const content = await window.electron.fs.readFile(tab.path)
+          if (get().tabs.find((t) => t.id === id)?.content === undefined) {
+            get().updateTab(id, { content, savedContent: content, isDirty: false })
+          }
+        } catch (err) {
+          get().closeTab(id)
+          get().appendOutputLog('error', `Could not open ${tab.path}: ${err?.message || err}`)
+          get().showOutputPanel()
+        }
+      },
+
+      updateTab: (id, patch) =>
+        set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),
+
+      setActiveTab: (id) => set({ activeTabId: id }),
 
       closeTab: (id) => {
         const state = get()
@@ -104,7 +137,8 @@ export const useStore = create(
 
       setTabContent: (id, content) =>
         set((s) => ({
-          tabs: s.tabs.map((t) => (t.id === id ? { ...t, content } : t)),
+          // Undoing back to the saved text also clears the unsaved mark
+          tabs: s.tabs.map((t) => (t.id === id ? { ...t, content, isDirty: !sameText(content, t.savedContent) } : t)),
         })),
 
       pinTab: (id) =>
@@ -116,11 +150,11 @@ export const useStore = create(
         const state = get()
         if (state.recentlyClosedTabs.length === 0) return
         const [tab, ...rest] = state.recentlyClosedTabs
-        set({
-          tabs: [...state.tabs, { ...tab, isDirty: false }],
-          activeTabId: tab.id,
-          recentlyClosedTabs: rest,
-        })
+        set({ recentlyClosedTabs: rest })
+        const { path, name, language, virtual } = tab
+        // Read files again from disk; only tabs without a file keep their old text
+        const onDisk = isAbsolutePath(path) && !virtual
+        state.openTab({ path, name, language, virtual, ...(onDisk ? {} : { content: tab.content }) })
       },
 
       // EDITOR
@@ -133,29 +167,20 @@ export const useStore = create(
         wordWrap: 'off',
         minimap: true,
       },
-      setEditorSetting: (key, val) =>
+      // { provider, options: { [provider]: { url, model, fastModel } } }. Keys are in the system password store.
+      setAi: (ai) => {
+        window.electron?.ai?.choose(ai)
+        get().setEditorSetting('ai', ai)
+      },
+      setEditorSetting: (key, val) => {
         set((s) => ({
           editorSettings: { ...s.editorSettings, [key]: val },
-        })),
+        }))
+      },
 
       // MODERNIZE
-      modernizeState: 'idle', // idle | scanning | scraping | streaming | done | error
-      originalCode: '',
-      fixedCode: '',
-      activeFlag: null,
-      sourceUrl: '',
       batchModernizeState: null, // { depName, files: [{ path, originalCode, fixedCode, status: 'pending'|'modernizing'|'review'|'accepted'|'rejected'|'error' }], currentIndex: 0 }
       
-      setModernizeState: (st) => set({ modernizeState: st }),
-      appendFixedCode: (chunk) => set((s) => ({ fixedCode: s.fixedCode + chunk })),
-      resetModernize: () =>
-        set({
-          modernizeState: 'idle',
-          originalCode: '',
-          fixedCode: '',
-          activeFlag: null,
-          sourceUrl: '',
-        }),
       setBatchModernizeState: (state) => set({ batchModernizeState: state }),
       setBatchModernizeFileStatus: (index, status, data = {}) => set((s) => {
         if (!s.batchModernizeState) return s
@@ -261,19 +286,13 @@ export const useStore = create(
         set((s) => ({
           lspStatus: { ...s.lspStatus, [lang]: status },
         })),
-      mutationResults: {},
-      setMutationResults: (filePath, results) =>
-        set((s) => ({
-          mutationResults: { ...s.mutationResults, [filePath]: results },
-        })),
-      showMutations: true,
-      setShowMutations: (val) => set({ showMutations: val }),
 
       // HEALTH DASHBOARD
       healthScore: null,
       healthIssues: [],
       isScanningHealth: false,
-      setHealthData: (score, issues) => set({ healthScore: score, healthIssues: issues }),
+      setHealthData: (score, issues, coverage = null) => set({ healthScore: score, healthIssues: issues, healthCoverage: coverage }),
+      healthCoverage: null, // { read, total } files
       setIsScanningHealth: (scanning) => set({ isScanningHealth: scanning }),
 
       // LAYOUT
@@ -290,7 +309,16 @@ export const useStore = create(
 
       setSidebarWidth: (w) => set({ sidebarWidth: w }),
       setRightPanelWidth: (w) => set({ rightPanelWidth: w }),
-      setActiveSidebarTab: (tab) => set({ activeSidebarTab: tab }),
+      setActiveSidebarTab: (tab) => {
+        // "Output" lives in the bottom panel, not in the sidebar
+        if (tab === 'output') get().showOutputPanel()
+        else set({ activeSidebarTab: tab })
+      },
+      showOutputPanel: () => {
+        set({ terminalPanelOpen: true })
+        // Wait for the panel to mount before selecting its tab
+        setTimeout(() => window.dispatchEvent(new CustomEvent('aeres:select-terminal-tab', { detail: 'output' })), 50)
+      },
       setActiveRightTab: (tab) => set({ activeRightTab: tab }),
       toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
 
@@ -379,7 +407,9 @@ export const useStore = create(
         }
         const state = get()
         const serializableState = {
-          tabs: state.tabs || [],
+          // Only which files were open: their text is read from disk again when restored
+          tabs: state.tabs.filter((t) => isAbsolutePath(t.path) && !t.virtual)
+            .map(({ id, path, name, language, line, isPinned }) => ({ id, path, name, language, line, isPinned })),
           activeTabId: state.activeTabId,
           rootPath: state.rootPath,
           sidebarWidth: state.sidebarWidth || 260,
@@ -400,13 +430,22 @@ export const useStore = create(
           console.warn('[Store] sessions API not available in this environment')
           return
         }
-        const state = await window.electron.sessions.load({ id })
-        if (!state) return
-        
+        const state = await window.electron.sessions.load(id)
+        if (!state) return { error: 'This session could not be read' }
+        const { confirmUnsaved } = await import('./utils/fileActions.js')
+        if (!(await confirmUnsaved(get().tabs))) return { cancelled: true }
+
+        const restored = (state.tabs || []).map((t) => ({
+          ...t,
+          isDirty: false,
+          // undefined means "load from disk"; databases are shown by their own viewer
+          content: isDatabaseFile(t.path) ? '' : undefined,
+          savedContent: undefined,
+        }))
         set({
           rootPath: state.rootPath || get().rootPath,
-          tabs: state.tabs || [],
-          activeTabId: state.activeTabId,
+          tabs: restored,
+          activeTabId: restored.some((t) => t.id === state.activeTabId) ? state.activeTabId : restored[0]?.id ?? null,
           sidebarWidth: state.sidebarWidth || 260,
           rightPanelWidth: state.rightPanelWidth || 340,
           terminalPanelHeight: state.terminalPanelHeight || 250,
@@ -415,6 +454,12 @@ export const useStore = create(
           chatMessages: state.chatMessages || [],
           currentSessionName: state.name || 'Restored Session'
         })
+        restored.forEach((t) => get().loadTabContent(t.id))
+        if (state.rootPath) {
+          const tree = await window.electron.fs.getTree(state.rootPath)
+          set({ fileTree: Array.isArray(tree) ? tree : tree?.children || [] })
+        }
+        return { success: true }
       },
 
       // CHAT
@@ -430,23 +475,30 @@ export const useStore = create(
         set({ activeTabId: state.tabs[nextIndex].id })
       },
 
-      clearChat: () => set({ chatMessages: [], agentMessages: [], agentSteps: [], pendingConfirm: null, agentRunning: false }),
+      clearChat: () => set({ agentChanges: [], chatMessages: [], agentMessages: [], agentSteps: [], pendingConfirm: null, agentRunning: false }),
 
       // AGENT
       agentMode: 'chat',
       agentRunning: false,
       agentSteps: [],
+      agentChanges: [], // files changed by the current agent task: { path, before, after }
+      trustedFolders: {},
       agentMessages: [],
       pendingConfirm: null,
 
       setAgentMode: (mode) => set({ agentMode: mode }),
       setAgentRunning: (running) => set({ agentRunning: running }),
-      clearAgentSteps: () => set({ agentSteps: [] }),
+      clearAgentSteps: () => set({ agentSteps: [], agentChanges: [] }),
       setPendingConfirm: (p) => set({ pendingConfirm: p }),
       
       appendAgentStep: (step) => set((s) => {
-        if (step.type === 'done' || step.type === 'error') {
-          return { agentRunning: false, agentSteps: [...s.agentSteps, step] }
+        if (step.type === 'done') return { agentRunning: false, pendingConfirm: null }
+        if (step.type === 'error') {
+          return { agentRunning: false, pendingConfirm: null, agentSteps: [...s.agentSteps, step] }
+        }
+        // The answer joins the conversation, so the agent remembers it next time
+        if (step.type === 'message') {
+          return { agentMessages: [...s.agentMessages, { role: 'assistant', content: step.content, isAgentResult: true }] }
         }
         if (step.type === 'needs_confirm') {
           return { pendingConfirm: step, agentSteps: [...s.agentSteps, step] }
@@ -482,14 +534,12 @@ export const useStore = create(
         const state = get()
         if (state.rootPath && window.electron && window.electron.env) {
           try {
-            const envs = await window.electron.env.scan(state.rootPath)
+            const found = await window.electron.env.scan(state.rootPath)
+            // The Python of a folder that is not trusted is never started by itself
+            const envs = isTrusted(state.rootPath) ? found : found.filter((env) => !pathKey(env.path).startsWith(`${pathKey(state.rootPath)}/`))
             set({ availableEnvironments: envs })
-            // Auto-select first non-system environment if none selected
-            if (!state.activeEnvironment && envs.length > 1) {
-              set({ activeEnvironment: envs[1] })
-            } else if (!state.activeEnvironment && envs.length === 1) {
-              set({ activeEnvironment: envs[0] })
-            }
+            // The project's own environment comes first in the list
+            if (!envs.some((env) => env.id === state.activeEnvironment?.id)) set({ activeEnvironment: envs[0] || null })
           } catch (err) {
             console.error('[Store] Failed to scan environments:', err)
           }
@@ -500,7 +550,9 @@ export const useStore = create(
     {
       name: 'aeres-ide-state',
       partialize: (state) => ({
-        editorSettings: state.editorSettings,
+        // groqApiKey: older versions kept the key here
+        editorSettings: { ...state.editorSettings, groqApiKey: undefined },
+        trustedFolders: state.trustedFolders,
         theme: state.theme,
         fileIconTheme: state.fileIconTheme,
         productIconTheme: state.productIconTheme,

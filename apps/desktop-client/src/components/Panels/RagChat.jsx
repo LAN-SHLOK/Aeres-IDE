@@ -2,38 +2,8 @@ import { useCallback, useRef, useState, useEffect } from 'react'
 import { useStore } from '../../store.js'
 import { Map, Rocket, Book, Globe, Settings, AlertTriangle, Palette, FlaskConical, Zap, Hammer, MessageSquare, User, Sparkles } from 'lucide-react'
 import WorkflowDiagram from './WorkflowDiagram.jsx'
-
-// Simple Markdown Renderer (no external dep)
-
-function renderMarkdown(text) {
-  if (!text) return ''
-  const html = text
-    // Think / Scratchpad (Internal Monologue) - handles unclosed tags during streaming
-    .replace(/<(?:think|scratchpad)>([\s\S]*?)(?:<\/(?:think|scratchpad)>|$)/g, '<details open class="my-2 border border-slate-700/50 rounded-lg bg-slate-900/40 overflow-hidden"><summary class="cursor-pointer px-3 py-1.5 text-[10px] font-semibold text-slate-400 bg-slate-800/30 hover:bg-slate-800/50 flex items-center gap-1.5"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>AI is thinking...</summary><div class="p-3 text-[10px] font-mono text-slate-500 whitespace-pre-wrap">$1</div></details>')
-    // Code blocks
-    .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre class="bg-slate-900/80 border border-slate-700/40 rounded-md p-3 my-2 overflow-x-auto"><code class="text-[11px] leading-relaxed font-mono text-slate-300">$2</code></pre>')
-    // Inline code
-    .replace(/`([^`]+)`/g, '<code class="bg-slate-800 text-purple-400 px-1.5 py-0.5 rounded text-[11px] font-mono">$1</code>')
-    // Bold
-    .replace(/\*\*(.+?)\*\*/g, '<strong class="font-bold text-white">$1</strong>')
-    // Italic
-    .replace(/\*(.+?)\*/g, '<em class="italic text-slate-400">$1</em>')
-    // Headers
-    .replace(/^### (.+)$/gm, '<h3 class="text-xs font-bold text-white mb-1 mt-2">$1</h3>')
-    .replace(/^## (.+)$/gm, '<h2 class="text-[13px] font-bold text-white mb-1.5 mt-2">$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1 class="text-sm font-bold text-white mb-2 mt-3">$1</h1>')
-    // Unordered lists
-    .replace(/^- (.+)$/gm, '<li class="text-slate-300 ml-3">• $1</li>')
-    // Ordered lists
-    .replace(/^\d+\. (.+)$/gm, '<li class="text-slate-300 ml-3">$1</li>')
-    // Links
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" class="text-[#7C3AED] font-bold underline transition-all hover:text-white hover:bg-[#7C3AED]/20 hover:no-underline rounded-sm px-0.5" target="_blank">$1</a>')
-    // Paragraphs
-    .replace(/\n\n/g, '</p><p class="mb-2">')
-    // Line breaks
-    .replace(/\n/g, '<br/>')
-  return html
-}
+import { renderMarkdown } from '../../utils/markdown.js'
+import { performAgentAction, undoAgentChanges } from '../../utils/agentActions.js'
 
 function MarkdownContent({ content }) {
   return (
@@ -95,9 +65,9 @@ function AgentStep({ step }) {
   
   if (step.type === 'thinking') {
     return (
-      <div className="flex items-center gap-2 text-[10px] text-slate-400 py-1.5 px-2 bg-slate-950/20 rounded-xl border border-slate-800/40 my-1 animate-pulse">
+      <div className="flex items-center gap-2 text-[11px] text-slate-400 py-1.5 px-2 bg-slate-950/20 rounded-xl border border-slate-800/40 my-1 animate-pulse">
         <div className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] animate-ping" />
-        <span className="font-extrabold uppercase tracking-widest text-[8px] text-[#7C3AED]">Thinking</span>
+        <span className="font-extrabold uppercase tracking-widest text-[10px] text-[#7C3AED]">Thinking</span>
         <span className="italic truncate">{step.content}</span>
       </div>
     )
@@ -111,11 +81,11 @@ function AgentStep({ step }) {
     
     return (
       <div className="py-1">
-        <button onClick={() => setExpanded(!expanded)} className="flex items-center gap-2 text-[10px] w-full text-left hover:bg-slate-900/50 rounded-xl px-2.5 py-1.5 transition border border-slate-800/40 bg-slate-950/20">
+        <button onClick={() => setExpanded(!expanded)} className="flex items-center gap-2 text-[11px] w-full text-left hover:bg-slate-900/50 rounded-xl px-2.5 py-1.5 transition border border-slate-800/40 bg-slate-950/20">
           <span className="text-[#7C3AED] shrink-0 p-0.5 bg-black/10 rounded">{icon}</span>
-          <span className="text-slate-300 font-extrabold uppercase tracking-tight text-[8px]">{label}</span>
-          {fileName && <span className="text-amber-400 font-mono text-[8px] truncate max-w-[100px] bg-amber-500/10 px-1 py-0.5 rounded border border-amber-500/20">{fileName}</span>}
-          {query && <span className="text-slate-500 truncate max-w-[80px] font-mono text-[8px] bg-slate-900/60 px-1.5 py-0.5 rounded">{query}</span>}
+          <span className="text-slate-300 font-extrabold uppercase tracking-tight text-[10px]">{label}</span>
+          {fileName && <span className="text-amber-400 font-mono text-[10px] truncate max-w-[100px] bg-amber-500/10 px-1 py-0.5 rounded border border-amber-500/20">{fileName}</span>}
+          {query && <span className="text-slate-500 truncate max-w-[80px] font-mono text-[10px] bg-slate-900/60 px-1.5 py-0.5 rounded">{query}</span>}
           {step.status === 'done' ? (
             <span className="ml-auto text-emerald-400 bg-emerald-950/40 p-0.5 rounded-full border border-emerald-500/30"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4.5"><polyline points="20 6 9 17 4 12"/></svg></span>
           ) : (
@@ -129,14 +99,14 @@ function AgentStep({ step }) {
   if (step.type === 'tool_result') {
     return (
       <div className="ml-6 mb-1.5">
-        <button onClick={() => setExpanded(!expanded)} className="text-[9px] text-[#7C3AED] hover:underline flex items-center gap-1 transition font-bold uppercase tracking-wider">
+        <button onClick={() => setExpanded(!expanded)} className="text-[11px] text-[#7C3AED] hover:underline flex items-center gap-1 transition font-bold uppercase tracking-wider">
           <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" className={`transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`}>
             <polyline points="9 18 15 12 9 6"/>
           </svg>
           {expanded ? 'Hide tool output' : 'Show tool output'}
         </button>
         {expanded && (
-          <pre className="text-[9px] text-slate-400 bg-slate-950 border border-black rounded-lg p-2.5 mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono shadow-[2px_2px_0px_#000]">
+          <pre className="text-[11px] text-slate-400 bg-slate-950 border border-black rounded-lg p-2.5 mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono shadow-[2px_2px_0px_#000]">
             {step.result}
           </pre>
         )}
@@ -159,8 +129,8 @@ function AgentStep({ step }) {
           )}
         </span>
         <div className="min-w-0">
-          <span className="font-extrabold uppercase tracking-wider text-[8px] flex items-center gap-1.5">{isPlan ? <><Map size={10} /> Plan Generated</> : <><Rocket size={10} /> Walkthrough Saved</>}</span>
-          <span className="text-slate-300 text-[10px] truncate block font-medium mt-0.5">{step.title}</span>
+          <span className="font-extrabold uppercase tracking-wider text-[10px] flex items-center gap-1.5">{isPlan ? <><Map size={10} /> Plan Generated</> : <><Rocket size={10} /> Walkthrough Saved</>}</span>
+          <span className="text-slate-300 text-[11px] truncate block font-medium mt-0.5">{step.title}</span>
         </div>
       </div>
     )
@@ -172,8 +142,8 @@ function AgentStep({ step }) {
       <div className="my-1.5 rounded-xl px-3 py-2.5 text-xs border-2 border-black bg-violet-950/20 border-black text-violet-300 flex items-center gap-2.5 shadow-[2px_2px_0px_#000]">
         <span className="p-1.5 bg-black/25 rounded-lg"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></span>
         <div>
-          <span className="font-extrabold uppercase tracking-wider text-[8px] flex items-center gap-1.5"><Book size={10} /> Memory Context Saved</span>
-          <span className="text-slate-300 text-[10px] block mt-0.5 font-medium">{step.topic}</span>
+          <span className="font-extrabold uppercase tracking-wider text-[10px] flex items-center gap-1.5"><Book size={10} /> Memory Context Saved</span>
+          <span className="text-slate-300 text-[11px] block mt-0.5 font-medium">{step.topic}</span>
         </div>
       </div>
     )
@@ -187,9 +157,9 @@ function AgentStep({ step }) {
       <div className="my-1.5 rounded-xl px-3 py-2.5 text-xs border-2 border-black bg-cyan-950/20 border-black text-cyan-300 flex items-center gap-2.5 shadow-[2px_2px_0px_#000]">
         <span className="p-1.5 bg-black/25 rounded-lg"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
         <div className="min-w-0 flex-1">
-          <span className="font-extrabold uppercase tracking-wider text-[8px] flex items-center gap-1.5"><Globe size={10} /> Browser Session</span>
-          <span className="text-cyan-400 font-mono text-[9px] truncate block mt-0.5">{url}</span>
-          {reason && <span className="text-slate-400 text-[9px] block italic mt-0.5">{reason}</span>}
+          <span className="font-extrabold uppercase tracking-wider text-[10px] flex items-center gap-1.5"><Globe size={10} /> Browser Session</span>
+          <span className="text-cyan-400 font-mono text-[11px] truncate block mt-0.5">{url}</span>
+          {reason && <span className="text-slate-400 text-[11px] block italic mt-0.5">{reason}</span>}
         </div>
       </div>
     )
@@ -208,7 +178,7 @@ function AgentStep({ step }) {
       <div className="mt-1.5 rounded-2xl bg-red-950/40 border-2 border-red-500/40 px-3.5 py-3 text-xs text-red-300 flex items-start gap-2.5 shadow-[3px_3px_0px_rgba(239,68,68,0.15)]">
         <span className="p-1 bg-red-500/20 text-red-400 rounded-lg"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="shrink-0"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>
         <div className="flex-1 min-w-0">
-          <span className="font-extrabold uppercase tracking-wider text-[8px] block text-red-400 mb-0.5">Execution Interrupted</span>
+          <span className="font-extrabold uppercase tracking-wider text-[10px] block text-red-400 mb-0.5">Execution Interrupted</span>
           <p className="text-slate-300 leading-relaxed">{step.content}</p>
         </div>
       </div>
@@ -220,38 +190,78 @@ function AgentStep({ step }) {
 
 // Confirmation Dialog
 
-function ConfirmDialog({ confirm, onAccept, onReject }) {
+const CONFIRM_TITLES = {
+  write_file: 'Write File',
+  edit_file: 'Edit File',
+  multi_edit_file: 'Multi-Edit',
+  run_command: 'Run this command?',
+  run_in_terminal: 'Run in the terminal?',
+  open_browser: 'Open this website?',
+  ask_user: 'The agent has a question',
+}
+
+function ConfirmDialog({ confirm, busy, onAccept, onReject }) {
   const [showDiff, setShowDiff] = useState(true)
+  const [answer, setAnswer] = useState('')
+  useEffect(() => { setAnswer('') }, [confirm?.id])
   if (!confirm) return null
+  const isQuestion = confirm.tool === 'ask_user'
+  const isCommand = confirm.tool === 'run_command' || confirm.tool === 'run_in_terminal'
   
   const icon = TOOL_ICONS[confirm.tool] || <Settings size={14} />
-  const fileName = (confirm.args?.file_path || '').split(/[/\\]/).pop() || 'file'
+  const fileName = (confirm.args?.file_path || '').split(/[/\\]/).pop()
   
   return (
     <div className="mx-1 my-2 rounded-2xl border-2 border-black bg-aeres-surface overflow-hidden shadow-[2px_2px_0px_#000] animate-bounce-subtle">
-      <div className="flex items-center justify-between px-3 py-2 bg-amber-500 text-black border-b-2 border-black font-extrabold uppercase tracking-wider text-[10px]">
+      <div className="flex items-center justify-between px-3 py-2 bg-amber-500 text-black border-b-2 border-black font-extrabold uppercase tracking-wider text-[11px]">
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5"><AlertTriangle size={14} /> {icon}</span>
           <span>
-            {confirm.tool === 'write_file' ? 'Write File' : confirm.tool === 'multi_edit_file' ? 'Multi-Edit' : 'Edit File'}
+            {CONFIRM_TITLES[confirm.tool] || confirm.tool}
           </span>
         </div>
-        <span className="font-mono text-[9px]">{fileName}</span>
+        <span className="font-mono text-[11px]">{fileName}</span>
       </div>
       
       <div className="px-3.5 py-3">
         {confirm.args?.description && (
-          <p className="text-[10px] text-white/90 font-medium mb-3 leading-relaxed bg-black/10 p-2 rounded-lg border border-black/20">{confirm.args.description}</p>
+          <p className="text-[11px] text-white/90 font-medium mb-3 leading-relaxed bg-black/10 p-2 rounded-lg border border-black/20">{confirm.args.description}</p>
         )}
         
+        {isCommand && (
+          <>
+            <pre className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-1 max-h-48 overflow-y-auto text-[11px] text-white whitespace-pre-wrap break-all font-mono">{confirm.args?.command}</pre>
+            {confirm.args?.cwd && <p className="text-[11px] text-aeres-muted font-mono mb-2 break-all">in {confirm.args.cwd}</p>}
+          </>
+        )}
+        {confirm.tool === 'open_browser' && (
+          <p className="text-[11px] text-white font-mono mb-2 break-all">{confirm.args?.url}</p>
+        )}
+        {confirm.args?.file_path && (
+          <p className="text-[11px] text-aeres-muted font-mono mb-2 break-all">{confirm.args.file_path}</p>
+        )}
+        {isQuestion && (
+          <>
+            <p className="text-xs text-white mb-2 whitespace-pre-wrap">{confirm.args?.question}</p>
+            <textarea
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value)}
+              autoFocus
+              rows={2}
+              placeholder="Your answer..."
+              className="w-full resize-none rounded-xl border-2 border-black bg-aeres-bg px-2 py-1.5 text-xs text-white outline-none focus:border-[#7C3AED]"
+            />
+          </>
+        )}
+
         {(confirm.tool === 'edit_file' || confirm.tool === 'multi_edit_file') && (
-          <button onClick={() => setShowDiff(!showDiff)} className="text-[9px] text-aeres-violet hover:underline mb-2 font-bold flex items-center gap-1">
+          <button onClick={() => setShowDiff(!showDiff)} className="text-[11px] text-aeres-violet hover:underline mb-2 font-bold flex items-center gap-1">
             {showDiff ? '▾ Hide diff preview' : '▸ Show diff preview'}
           </button>
         )}
         
         {showDiff && confirm.tool === 'edit_file' && (
-          <div className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto font-mono text-[9px] shadow-[2px_2px_0px_#000]">
+          <div className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto font-mono text-[11px] shadow-[2px_2px_0px_#000]">
             <div className="text-red-400 font-bold bg-red-950/20 px-1 py-0.5 rounded mb-1">
               {(confirm.args?.find || '').split('\n').map((l, i) => <div key={`d${i}`} className="truncate">- {l}</div>)}
             </div>
@@ -262,8 +272,8 @@ function ConfirmDialog({ confirm, onAccept, onReject }) {
         )}
 
         {showDiff && confirm.tool === 'multi_edit_file' && confirm.args?.edits?.map((edit, idx) => (
-          <div key={idx} className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto font-mono text-[9px] shadow-[2px_2px_0px_#000]">
-            <div className="text-aeres-muted mb-1.5 text-[8px] uppercase font-black tracking-widest border-b border-black/20 pb-1">Chunk {idx + 1}</div>
+          <div key={idx} className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto font-mono text-[11px] shadow-[2px_2px_0px_#000]">
+            <div className="text-aeres-muted mb-1.5 text-[10px] uppercase font-black tracking-widest border-b border-black/20 pb-1">Chunk {idx + 1}</div>
             <div className="text-red-400 font-bold bg-red-950/20 px-1 py-0.5 rounded mb-1">
               {(edit.find || '').split('\n').map((l, i) => <div key={`d${i}`} className="truncate">- {l}</div>)}
             </div>
@@ -274,25 +284,24 @@ function ConfirmDialog({ confirm, onAccept, onReject }) {
         ))}
         
         {showDiff && confirm.tool === 'write_file' && (
-          <pre className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto text-[9px] text-white/80 whitespace-pre-wrap break-words font-mono shadow-[2px_2px_0px_#000]">
-            {(confirm.args?.content || '').slice(0, 2000)}
-            {(confirm.args?.content || '').length > 2000 ? '\n... (truncated)' : ''}
+          <pre className="bg-aeres-bg border-2 border-black rounded-xl p-2.5 mb-3 max-h-48 overflow-y-auto text-[11px] text-white/80 whitespace-pre-wrap break-words font-mono shadow-[2px_2px_0px_#000]">
+            {confirm.args?.content || ''}
           </pre>
         )}
       </div>
       
       <div className="flex gap-2.5 px-3.5 pb-3">
-        <button onClick={onAccept}
-          className="flex-1 py-1.5 bg-emerald-500 text-black text-[10px] font-black rounded-full border-2 border-black shadow-[2px_2px_0px_#000] hover:translate-x-[-1px] hover:translate-y-[-1px] hover:shadow-[3px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] transition flex items-center justify-center gap-1.5 uppercase cursor-pointer"
+        <button onClick={() => onAccept(answer)} disabled={busy || (isQuestion && !answer.trim())}
+          className="disabled:opacity-40 flex-1 py-1.5 bg-emerald-500 text-black text-[11px] font-black rounded-full border-2 border-black shadow-[2px_2px_0px_#000] hover:translate-x-[-1px] hover:translate-y-[-1px] hover:shadow-[3px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] transition flex items-center justify-center gap-1.5 uppercase cursor-pointer"
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><polyline points="20 6 9 17 4 12"/></svg>
-          Accept
+          {isQuestion ? 'Answer' : isCommand ? 'Run' : 'Accept'}
         </button>
-        <button onClick={onReject}
-          className="flex-1 py-1.5 bg-red-500 text-black text-[10px] font-black rounded-full border-2 border-black shadow-[2px_2px_0px_#000] hover:translate-x-[-1px] hover:translate-y-[-1px] hover:shadow-[3px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] transition flex items-center justify-center gap-1.5 uppercase cursor-pointer"
+        <button onClick={onReject} disabled={busy}
+          className="disabled:opacity-40 flex-1 py-1.5 bg-red-500 text-black text-[11px] font-black rounded-full border-2 border-black shadow-[2px_2px_0px_#000] hover:translate-x-[-1px] hover:translate-y-[-1px] hover:shadow-[3px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] transition flex items-center justify-center gap-1.5 uppercase cursor-pointer"
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          Reject
+          {isQuestion ? 'Skip' : 'Reject'}
         </button>
       </div>
     </div>
@@ -307,11 +316,12 @@ export default function RagChat() {
   const appendChatMessage = useStore((s) => s.appendChatMessage)
   const clearChat = useStore((s) => s.clearChat)
   
-  const mode = 'chat'
+  const mode = useStore((s) => s.agentMode)
   const setMode = useStore((s) => s.setAgentMode)
   const agentRunning = useStore((s) => s.agentRunning)
   const setAgentRunning = useStore((s) => s.setAgentRunning)
   const agentSteps = useStore((s) => s.agentSteps)
+  const agentChanges = useStore((s) => s.agentChanges)
   const appendAgentStep = useStore((s) => s.appendAgentStep)
   const clearAgentSteps = useStore((s) => s.clearAgentSteps)
   const agentMessages = useStore((s) => s.agentMessages)
@@ -415,8 +425,11 @@ export default function RagChat() {
         try {
           const activeTab = useStore.getState().tabs.find((t) => t.id === useStore.getState().activeTabId)
           const context = activeTab?.content?.slice(0, 3000) || ''
-          const data = await electron.rag.query(prompt, context)
+          const data = await electron.rag.query(prompt, context, { rootPath: useStore.getState().rootPath })
           appendChatMessage({ role: 'assistant', content: data.answer || 'No answer.' })
+          setInput('')
+        } catch (err) {
+          appendChatMessage({ role: 'assistant', content: `Error: ${err.message}` })
         } finally {
           setChatLoading(false)
         }
@@ -661,7 +674,7 @@ export default function RagChat() {
   const handleCatalystSubmit = useCallback(async () => {
     if (!catalystUrl.trim() || !catalystQuery.trim()) return
     setShowCatalystModal(false)
-    const repoName = catalystUrl.split('/').pop().replace('.git', '')
+    let repoName = catalystUrl
     
     // Add user message to UI
     const targetMsg = { role: 'user', content: `Run Catalyst on: ${catalystUrl}\nQuery: ${catalystQuery}` }
@@ -681,6 +694,7 @@ export default function RagChat() {
         const errData = await res.json().catch(() => ({}))
         throw new Error(errData.detail || 'Failed to ingest repository')
       }
+      repoName = (await res.json()).repo_name
       
       const statusMsg = { role: 'assistant', content: `**Catalyst**: Successfully ingested ${repoName}. Mapping architecture and querying...` }
       if (mode === 'agent') appendAgentMessage(statusMsg)
@@ -777,7 +791,7 @@ export default function RagChat() {
   }, [input, tabs, activeTabId, rootPath, agentMessages])
 
   // Regular chat
-  const handleChatSend = useCallback(async () => {
+  const handleChatSend = useCallback(async (question) => {
     const e = window.electron
     if (!e?.rag?.query) return
     
@@ -785,12 +799,14 @@ export default function RagChat() {
     try {
       const activeTab = tabs.find((t) => t.id === activeTabId)
       const context = activeTab?.content?.slice(0, 3000) || ''
-      const data = await e.rag.query(input, context)
+      // Read the live list: the message just sent is its last entry
+      const history = useStore.getState().chatMessages.slice(-7, -1).map(m => ({ role: m.role, content: m.content }))
+      const data = await e.rag.query(question, context, { rootPath, history })
       appendChatMessage({ role: 'assistant', content: data.answer || 'No answer.' })
     } finally {
       setChatLoading(false)
     }
-  }, [input, tabs, activeTabId, appendChatMessage])
+  }, [tabs, activeTabId, rootPath, appendChatMessage])
 
   const handleSend = useCallback(async (customQuery) => {
     const q = (typeof customQuery === 'string' ? customQuery : input).trim()
@@ -898,7 +914,7 @@ export default function RagChat() {
       if (mode === 'agent') {
         await handleAgentSend(imgs, q)
       } else {
-        await handleChatSend()
+        await handleChatSend(q)
       }
     } catch (err) {
       console.error('[RagChat] error:', err)
@@ -911,62 +927,35 @@ export default function RagChat() {
     }
   }, [input, attachedImages, agentRunning, mode, handleAgentSend, handleChatSend, appendChatMessage, appendAgentMessage])
 
-  // Accept file change
-  const handleAccept = useCallback(async () => {
-    if (!pendingConfirm) return
-    const e = window.electron
-    const res = await e.rag.applyAgentEdit({ tool: pendingConfirm.tool, args: pendingConfirm.args, rootPath })
-
-    if (res.success) {
-      // res.path is the resolved absolute path (the agent may send a relative one)
-      const filePath = res.path || pendingConfirm.args.file_path
-      appendAgentStep({ type: 'tool_result', tool: pendingConfirm.tool, result: `Applied to ${filePath}`, id: pendingConfirm.id, status: 'done' })
-      // Refresh the file in editor if open
-      const tab = tabs.find(t => t.path === filePath)
-      if (tab && e?.fs?.readFile) {
-        try {
-          const newContent = await e.fs.readFile(filePath)
-          useStore.getState().setTabContent(tab.id, newContent)
-        } catch {}
+  // The user's answer to the agent: do the action, then tell the backend the result
+  const [confirmBusy, setConfirmBusy] = useState(false)
+  const answerAgent = useCallback(async (approved, text) => {
+    if (!pendingConfirm || confirmBusy) return
+    const { id, tool, args } = pendingConfirm
+    setConfirmBusy(true)
+    try {
+      let outcome = { success: true, result: text || '' }
+      if (approved && tool !== 'ask_user') {
+        outcome = await performAgentAction({ tool, args })
       }
-      
-      // Notify backend of approval
-      if (backendUrl) {
-        await fetch(`${backendUrl}/api/rag/confirm-edit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: pendingConfirm.id, action: 'approve', result: `File edit successfully applied: ${filePath}` })
-        }).catch(err => console.error('Failed to notify backend confirm-edit approve', err))
-      }
-    } else {
-      appendAgentStep({ type: 'tool_result', tool: pendingConfirm.tool, result: `Failed: ${res.error}`, id: pendingConfirm.id, status: 'done' })
-      
-      // Notify backend of failure (acts as a reject so loop doesn't block)
-      if (backendUrl) {
-        await fetch(`${backendUrl}/api/rag/confirm-edit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: pendingConfirm.id, action: 'reject', result: `Failed to apply edit: ${res.error}` })
-        }).catch(err => console.error('Failed to notify backend confirm-edit fail', err))
-      }
-    }
-    setPendingConfirm(null)
-  }, [pendingConfirm, tabs, backendUrl, rootPath])
-
-  const handleReject = useCallback(async () => {
-    if (!pendingConfirm) return
-    appendAgentStep({ type: 'tool_result', tool: pendingConfirm.tool, result: 'Rejected by user', id: pendingConfirm.id, status: 'done' })
-    
-    // Notify backend of rejection
-    if (backendUrl) {
-      await fetch(`${backendUrl}/api/rag/confirm-edit`, {
+      const ok = approved && outcome.success
+      const result = approved ? (ok ? outcome.result : `Failed: ${outcome.error}`) : 'Rejected by user'
+      if (tool !== 'run_command' || !ok) appendAgentStep({ type: 'tool_result', tool, result, id, status: 'done' })
+      const res = await fetch(`${backendUrl || 'http://127.0.0.1:8008'}/api/rag/confirm-edit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: pendingConfirm.id, action: 'reject', result: 'User rejected the edit' })
-      }).catch(err => console.error('Failed to notify backend confirm-edit reject', err))
+        body: JSON.stringify({ id, action: ok ? 'approve' : 'reject', result })
+      })
+      const data = await res.json()
+      if (!data.success) appendAgentStep({ type: 'error', content: data.error || 'The agent did not receive your answer.' })
+    } catch (err) {
+      appendAgentStep({ type: 'error', content: `The agent did not receive your answer: ${err.message}` })
+    } finally {
+      setConfirmBusy(false)
+      // A new question may already be waiting
+      if (useStore.getState().pendingConfirm?.id === id) setPendingConfirm(null)
     }
-    setPendingConfirm(null)
-  }, [pendingConfirm, backendUrl])
+  }, [pendingConfirm, confirmBusy, rootPath, backendUrl, appendAgentStep, setPendingConfirm])
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -985,9 +974,20 @@ export default function RagChat() {
     >
       {/* Mode Header */}
       <div className="flex p-2 gap-1.5 bg-slate-950/40 border-b border-aeres-border shrink-0">
-        <div className="flex-1 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition flex items-center justify-center gap-1.5 bg-[#7C3AED] text-black shadow-[2px_2px_0px_#000]">
-          <MessageSquare size={12} /> Aeres AI Assistant
-        </div>
+        {[['chat', 'Chat', MessageSquare, 'Ask questions. Nothing is changed.'], ['agent', 'Agent', Zap, 'Can edit files and run commands. Asks you first.']].map(([id, label, Icon, title]) => (
+          <button
+            key={id}
+            type="button"
+            title={title}
+            disabled={agentRunning || chatLoading}
+            onClick={() => setMode(id)}
+            className={`flex-1 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest transition flex items-center justify-center gap-1.5 disabled:opacity-60 ${
+              mode === id ? 'bg-[#7C3AED] text-black shadow-[2px_2px_0px_#000]' : 'text-slate-400 hover:text-white bg-slate-950/40'
+            }`}
+          >
+            <Icon size={12} /> {label}
+          </button>
+        ))}
       </div>
 
       {/* Active file indicator */}
@@ -999,11 +999,11 @@ export default function RagChat() {
             </svg>
           </span>
           <div className="min-w-0 flex-1">
-            <div className="text-[10px] text-slate-200 font-extrabold truncate flex items-center gap-1.5">
+            <div className="text-[11px] text-slate-200 font-extrabold truncate flex items-center gap-1.5">
               {activeTab.name}
-              <span className="text-[7.5px] text-aeres-violet uppercase font-black tracking-widest bg-aeres-violet/10 px-1 py-0.5 rounded border border-aeres-violet/20">Active</span>
+              <span className="text-[10px] text-aeres-violet uppercase font-black tracking-widest bg-aeres-violet/10 px-1 py-0.5 rounded border border-aeres-violet/20">Active</span>
             </div>
-            <div className="text-[8px] text-slate-500 truncate font-mono mt-0.5">{activeTab.path}</div>
+            <div className="text-[10px] text-slate-500 truncate font-mono mt-0.5">{activeTab.path}</div>
           </div>
         </div>
       )}
@@ -1020,16 +1020,16 @@ export default function RagChat() {
               <div className="mx-auto w-11 h-11 mb-3 flex items-center justify-center bg-aeres-violet/20 border-2 border-black rounded-2xl shadow-[2px_2px_0px_#000] text-lg text-aeres-violet">
                 <MessageSquare size={24} />
               </div>
-              <h3 className="text-[11px] font-black uppercase tracking-widest text-white mb-1.5">
+              <h3 className="text-[12px] font-black uppercase tracking-widest text-white mb-1.5">
                 Aeres AI Assistant
               </h3>
-              <p className="text-[10px] text-slate-400 leading-relaxed font-semibold">
+              <p className="text-[11px] text-slate-400 leading-relaxed font-semibold">
                 Chat with our context-aware assistant to explain code, design mock data, or refactor layouts.
               </p>
             </div>
 
-              <div className="text-left w-full max-w-[290px] text-[10px] text-aeres-muted mt-2 p-3.5 bg-aeres-surface/30 border-2 border-black rounded-2xl shadow-[2px_2px_0px_#000] space-y-2.5">
-                <p className="text-slate-500 font-extrabold uppercase tracking-widest text-[8px] mb-1">Aeres Chat Features:</p>
+              <div className="text-left w-full max-w-[290px] text-[11px] text-aeres-muted mt-2 p-3.5 bg-aeres-surface/30 border-2 border-black rounded-2xl shadow-[2px_2px_0px_#000] space-y-2.5">
+                <p className="text-slate-500 font-extrabold uppercase tracking-widest text-[10px] mb-1">Aeres Chat Features:</p>
                 <div className="flex items-center gap-2">
                   <svg className="w-3.5 h-3.5 text-aeres-violet shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                   <span className="font-semibold">Query global codebase context instantly</span>
@@ -1045,7 +1045,7 @@ export default function RagChat() {
         {/* Chat messages */}
         {messages.map((msg, i) => (
           <div key={i} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'} space-y-1 animate-fade-in`}>
-            <span className={`text-[9px] font-black uppercase tracking-widest mb-0.5 flex items-center gap-1.5 ${msg.role === 'user' ? 'text-aeres-violet/90' : 'text-slate-400'}`}>
+            <span className={`text-[11px] font-black uppercase tracking-widest mb-0.5 flex items-center gap-1.5 ${msg.role === 'user' ? 'text-aeres-violet/90' : 'text-slate-400'}`}>
               {msg.role === 'user' ? <>You <User size={10} /></> : msg.isAgentResult ? <><Zap size={10} /> Aeres Agent Result</> : <><Sparkles size={10} /> Aeres Assistant</>}
             </span>
             <div className={`max-w-[95%] rounded-2xl border-2 border-black px-3.5 py-2.5 text-xs leading-relaxed overflow-hidden shadow-[2px_2px_0px_#000] hover:scale-[1.01] transition-all ${
@@ -1070,7 +1070,7 @@ export default function RagChat() {
         {/* Chat Loading Skeleton */}
         {chatLoading && (
           <div className="flex flex-col items-start space-y-1 animate-pulse relative group">
-            <span className="text-[9px] font-black uppercase tracking-widest mb-0.5 text-slate-400 flex items-center gap-1.5"><Sparkles size={10} /> Aeres Assistant</span>
+            <span className="text-[11px] font-black uppercase tracking-widest mb-0.5 text-slate-400 flex items-center gap-1.5"><Sparkles size={10} /> Aeres Assistant</span>
             <div className="rounded-2xl bg-slate-950/50 border-2 border-black px-4 py-3 shadow-[2px_2px_0px_#000] flex flex-col gap-3 max-w-full">
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-1">
@@ -1078,7 +1078,7 @@ export default function RagChat() {
                   <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '150ms' }} />
                   <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '300ms' }} />
                 </div>
-                <span className="text-[9px] text-slate-500 font-extrabold uppercase tracking-widest font-mono">
+                <span className="text-[11px] text-slate-500 font-extrabold uppercase tracking-widest font-mono">
                   {streamedCatalystAnswer ? "Catalyst Thinking..." : "Synthesizing..."}
                 </span>
                 
@@ -1087,7 +1087,7 @@ export default function RagChat() {
                     setChatLoading(false)
                     window.electron?.rag?.interrupt();
                   }}
-                  className="ml-2 px-2 py-0.5 bg-red-500/20 text-red-500 border border-red-500/40 rounded-full text-[8px] font-black uppercase hover:bg-red-500 hover:text-black transition-all cursor-pointer shadow-[2px_2px_0px_#000]"
+                  className="ml-2 px-2 py-0.5 bg-red-500/20 text-red-500 border border-red-500/40 rounded-full text-[10px] font-black uppercase hover:bg-red-500 hover:text-black transition-all cursor-pointer shadow-[2px_2px_0px_#000]"
                 >
                   Interrupt
                 </button>
@@ -1105,7 +1105,7 @@ export default function RagChat() {
         {/* Agent steps */}
         {agentSteps.length > 0 && (
           <div className="flex flex-col items-start w-full space-y-1.5">
-            <span className="text-[9px] font-black uppercase tracking-widest mb-0.5 text-slate-400 flex items-center gap-1.5">
+            <span className="text-[11px] font-black uppercase tracking-widest mb-0.5 text-slate-400 flex items-center gap-1.5">
               <Zap size={12} className="animate-pulse text-aeres-violet" /> Agent Execution Console
             </span>
             <div className="w-full rounded-2xl border-2 border-black bg-slate-950/30 px-3.5 py-3 shadow-[2px_2px_0px_#000]">
@@ -1118,23 +1118,32 @@ export default function RagChat() {
           </div>
         )}
   
-        <ConfirmDialog confirm={pendingConfirm} onAccept={handleAccept} onReject={handleReject} />
+        {agentChanges.length > 0 && !agentRunning && (
+          <div className="flex items-center gap-2 rounded-lg border border-aeres-border bg-slate-950/40 px-3 py-2 text-[12px] text-slate-300">
+            <span className="flex-1" title={agentChanges.map((c) => c.path).join('\n')}>
+              This task changed {agentChanges.length} {agentChanges.length === 1 ? 'file' : 'files'}.
+            </span>
+            <button type="button" onClick={undoAgentChanges} className="rounded border border-aeres-border px-2 py-1 font-semibold hover:bg-white/10">Undo all</button>
+          </div>
+        )}
+
+        <ConfirmDialog confirm={pendingConfirm} busy={confirmBusy} onAccept={(text) => answerAgent(true, text)} onReject={() => answerAgent(false)} />
   
         {agentRunning && !pendingConfirm && (
-          <div className="flex items-center gap-3 text-[10px] text-slate-500 pl-3">
+          <div className="flex items-center gap-3 text-[11px] text-slate-500 pl-3">
             <div className="flex gap-1">
               <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '0ms' }} />
               <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '150ms' }} />
               <div className="w-1.5 h-1.5 rounded-full bg-aeres-violet animate-bounce" style={{ animationDelay: '300ms' }} />
             </div>
-            <span className="font-extrabold uppercase tracking-widest text-[8px] text-aeres-violet animate-pulse">Agent running...</span>
+            <span className="font-extrabold uppercase tracking-widest text-[10px] text-aeres-violet animate-pulse">Agent running...</span>
             
             <button
               onClick={() => {
+                window.electron?.rag?.interrupt()
                 setAgentRunning(false)
-                window.electron?.rag?.interrupt();
               }}
-              className="px-2 py-0.5 bg-red-500/20 text-red-500 border border-red-500/40 rounded-full text-[8px] font-black uppercase hover:bg-red-500 hover:text-black transition-all cursor-pointer shadow-[2px_2px_0px_#000]"
+              className="px-2 py-0.5 bg-red-500/20 text-red-500 border border-red-500/40 rounded-full text-[10px] font-black uppercase hover:bg-red-500 hover:text-black transition-all cursor-pointer shadow-[2px_2px_0px_#000]"
             >
               Interrupt
             </button>
@@ -1148,7 +1157,7 @@ export default function RagChat() {
           {attachedImages.map((img, idx) => (
             <div key={idx} className="relative group w-12 h-12 rounded-xl border border-slate-700/50 overflow-hidden bg-slate-950 flex-shrink-0">
               <img src={img} className="w-full h-full object-cover" />
-              <button
+              <button aria-label="Remove image" title="Remove image"
                 onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
                 className="absolute top-0.5 right-0.5 bg-red-500 text-black rounded-full p-0.5 hover:bg-red-400 transition opacity-0 group-hover:opacity-100 flex items-center justify-center animate-fade-in"
                 style={{ width: '12px', height: '12px' }}
@@ -1163,7 +1172,7 @@ export default function RagChat() {
       {/* Mentions Dropdown Menu */}
       {showMentions && (
         <div className="absolute bottom-16 left-2 right-2 max-h-40 overflow-y-auto bg-slate-950 border-2 border-black rounded-2xl shadow-2xl p-1 z-50 backdrop-blur-md animate-in slide-in-from-bottom-2 duration-150">
-          <div className="text-[8px] font-black text-slate-500 uppercase tracking-widest px-2.5 py-1.5 border-b border-black/20 mb-1">Reference Open File</div>
+          <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-2.5 py-1.5 border-b border-black/20 mb-1">Reference Open File</div>
           {tabs.filter(t => t.name.toLowerCase().includes(mentionQuery.toLowerCase())).map((tab) => (
             <button
               key={tab.id}
@@ -1175,7 +1184,7 @@ export default function RagChat() {
             </button>
           ))}
           {tabs.filter(t => t.name.toLowerCase().includes(mentionQuery.toLowerCase())).length === 0 && (
-            <div className="text-slate-500 text-[10px] italic px-2.5 py-1.5">No matching active files.</div>
+            <div className="text-slate-500 text-[11px] italic px-2.5 py-1.5">No matching active files.</div>
           )}
         </div>
       )}
@@ -1188,7 +1197,7 @@ export default function RagChat() {
               <h3 className="text-white font-black uppercase tracking-widest flex items-center gap-2">
                 <Globe className="text-[#7C3AED]" size={16} /> Open-Source Catalyst
               </h3>
-              <button 
+              <button aria-label="Close" title="Close" 
                 onClick={() => setShowCatalystModal(false)}
                 className="text-slate-400 hover:text-white transition"
               >
@@ -1196,13 +1205,13 @@ export default function RagChat() {
               </button>
             </div>
             
-            <p className="text-[10px] text-slate-400 font-medium">
+            <p className="text-[11px] text-slate-400 font-medium">
               Enter a GitHub URL and describe the issue or architectural change you want to make. Catalyst will parse the entire repository layout and generate a Staff Engineer execution plan.
             </p>
             
             <div className="space-y-3">
               <div>
-                <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1.5 block">Repository URL</label>
+                <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest mb-1.5 block">Repository URL</label>
                 <input 
                   type="text" 
                   placeholder="https://github.com/user/repo" 
@@ -1213,7 +1222,7 @@ export default function RagChat() {
               </div>
               
               <div>
-                <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1.5 block">Goal / Issue</label>
+                <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest mb-1.5 block">Goal / Issue</label>
                 <textarea 
                   placeholder="I want to add a dark mode toggle button to the layout. Where should I put the state management?" 
                   value={catalystQuery}
@@ -1227,7 +1236,7 @@ export default function RagChat() {
             <button 
               onClick={handleCatalystSubmit}
               disabled={!catalystUrl.trim() || !catalystQuery.trim() || chatLoading}
-              className="w-full mt-2 bg-[#7C3AED] hover:bg-[#8B5CF6] disabled:opacity-50 disabled:hover:bg-[#7C3AED] text-black font-black uppercase tracking-widest text-[10px] py-2.5 rounded-xl border-2 border-black shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:translate-x-[1px] active:shadow-[1px_1px_0px_#000] transition-all flex justify-center items-center gap-2"
+              className="w-full mt-2 bg-[#7C3AED] hover:bg-[#8B5CF6] disabled:opacity-50 disabled:hover:bg-[#7C3AED] text-black font-black uppercase tracking-widest text-[11px] py-2.5 rounded-xl border-2 border-black shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:translate-x-[1px] active:shadow-[1px_1px_0px_#000] transition-all flex justify-center items-center gap-2"
             >
               {chatLoading ? <div className="w-3 h-3 border-2 border-black border-t-transparent rounded-full animate-spin" /> : <Rocket size={14} />}
               Launch Catalyst
@@ -1259,7 +1268,7 @@ export default function RagChat() {
                   }
                 }
               }}
-              className="flex-shrink-0 px-3 py-1 rounded-full border-2 border-black bg-slate-950/40 text-[9px] text-slate-400 hover:text-white hover:bg-aeres-violet hover:text-black font-extrabold uppercase transition flex items-center gap-1 hover:scale-105 active:scale-95 shadow-[2px_2px_0px_#000] cursor-pointer"
+              className="flex-shrink-0 px-3 py-1 rounded-full border-2 border-black bg-slate-950/40 text-[11px] text-slate-400 hover:text-white hover:bg-aeres-violet hover:text-black font-extrabold uppercase transition flex items-center gap-1 hover:scale-105 active:scale-95 shadow-[2px_2px_0px_#000] cursor-pointer"
               title={wf.desc}
             >
               {wf.icon}
@@ -1274,7 +1283,7 @@ export default function RagChat() {
         
         {/* Pulsing Active Voice visualizer bubble */}
         {listening && (
-          <div className="absolute top-[-36px] left-2 right-2 h-8 rounded-full border-2 border-black bg-red-500 text-black text-[9px] font-black flex items-center justify-between px-4 shadow-[2px_2px_0px_#000] animate-bounce-subtle z-40">
+          <div className="absolute top-[-36px] left-2 right-2 h-8 rounded-full border-2 border-black bg-red-500 text-black text-[11px] font-black flex items-center justify-between px-4 shadow-[2px_2px_0px_#000] animate-bounce-subtle z-40">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-black animate-ping" />
               <span className="uppercase tracking-widest">Listening... speak now</span>

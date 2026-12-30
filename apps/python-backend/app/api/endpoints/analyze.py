@@ -2,26 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from app.agents.anomaly_detector import detect_language, traverse_and_flag
 from app.agents.orchestrator import run_modernize_pipeline
 from app.agents.health_agent import scan_workspace_health
-from app.core.models import ModernizeRequest, ProjectScanRequest, HealthScanRequest
-from app.core.security import get_current_user
+from app.agents.import_graph import build_import_graph
+from app.core.models import ModernizeRequest, HealthScanRequest
 
 router = APIRouter()
 
 @router.post("/modernize")
-async def modernize(req: ModernizeRequest, request: Request, user: dict = Depends(get_current_user)):
+async def modernize(req: ModernizeRequest):
     """Stream modernization results as Server-Sent Events."""
-    api_key = request.headers.get("x-groq-api-key")
 
     async def event_stream():
-        async for line in run_modernize_pipeline(req.content, req.path, dep_name=req.dep_name, api_key=api_key):
+        async for line in run_modernize_pipeline(req.content, req.path, dep_name=req.dep_name):
             yield f"data: {line}\n\n"
 
     return StreamingResponse(
@@ -33,35 +32,10 @@ async def modernize(req: ModernizeRequest, request: Request, user: dict = Depend
         },
     )
 
-@router.post("/scan-project")
-async def scan_project(req: ProjectScanRequest, user: dict = Depends(get_current_user)):
-    """Scan multiple files for deprecated patterns."""
-    issues = []
-    for file_path in req.file_paths:
-        try:
-            if not os.path.isfile(file_path):
-                continue
-            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-                content = f.read()
-            language = detect_language(file_path)
-            flags = traverse_and_flag(content, language)
-            if flags:
-                issues.append({
-                    "file": file_path,
-                    "language": language,
-                    "flags": [fl.model_dump() for fl in flags],
-                })
-        except Exception:
-            continue
-
-    return {"total": sum(len(i["flags"]) for i in issues), "issues": issues}
-
-
 @router.post("/health")
-async def scan_health(req: HealthScanRequest, request: Request, user: dict = Depends(get_current_user)):
+async def scan_health(req: HealthScanRequest):
     """Run an AI health and security scan on the workspace."""
-    api_key = request.headers.get("x-groq-api-key")
-    result = await scan_workspace_health(req.root_path, api_key=api_key)
+    result = await scan_workspace_health(req.root_path)
     return result
 
 import re
@@ -165,3 +139,8 @@ async def get_call_graph(file_path: str, root_path: str):
         
     return {"functions": functions}
 
+
+@router.post("/imports")
+async def import_graph(req: HealthScanRequest):
+    """Which project files import each other, for the Architecture Map."""
+    return await asyncio.to_thread(build_import_graph, req.root_path)

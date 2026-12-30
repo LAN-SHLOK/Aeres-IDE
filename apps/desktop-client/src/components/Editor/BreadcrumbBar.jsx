@@ -6,7 +6,7 @@ export default function BreadcrumbBar({ path }) {
   const sep = path.includes('\\') ? '\\' : '/'
   
   return (
-    <div className="flex items-center h-full px-3 text-[11px] font-sans text-slate-500 overflow-x-auto no-scrollbar whitespace-nowrap">
+    <div className="flex items-center h-full px-3 text-[12px] font-sans text-slate-500 overflow-x-auto no-scrollbar whitespace-nowrap">
       {parts.map((part, i) => {
         const fullPath = parts.slice(0, i + 1).join(sep)
         return (

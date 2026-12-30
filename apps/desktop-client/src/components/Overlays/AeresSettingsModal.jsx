@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useStore } from '../../store.js'
+import AiSettings from './AiSettings.jsx'
 
 const THEME_OPTIONS = [
   { id: 'cutie-dark', name: 'Cozy Y2K Dark' },
@@ -35,21 +36,15 @@ const FONT_OPTIONS = [
 ]
 
 const sidebarCategories = [
-  { id: 'commonlyUsed', name: 'Commonly Used', hasSub: false },
-  { id: 'themes', name: 'Themes', hasSub: false },
-  { id: 'textEditor', name: 'Text Editor', hasSub: true },
-  { id: 'workbench', name: 'Workbench', hasSub: true },
-  { id: 'window', name: 'Window', hasSub: true },
-  { id: 'chat', name: 'Chat', hasSub: true },
-  { id: 'features', name: 'Features', hasSub: true },
-  { id: 'application', name: 'Application', hasSub: true },
-  { id: 'security', name: 'Security', hasSub: true },
-  { id: 'extensions', name: 'Extensions', hasSub: true },
-  { id: 'userGuide', name: 'User Guide', hasSub: false }
+  { id: 'commonlyUsed', name: 'Commonly Used' },
+  { id: 'themes', name: 'Themes' },
+  { id: 'textEditor', name: 'Text Editor' },
+  { id: 'window', name: 'Window' },
+  { id: 'chat', name: 'AI' },
+  { id: 'userGuide', name: 'User Guide' }
 ]
 
 export default function AeresSettingsModal({ onClose, initialCategory, initialTab }) {
-  const [activeTab, setActiveTab] = useState('user') // 'user' | 'workspace'
   const [selectedCategory, setSelectedCategory] = useState(initialCategory || 'commonlyUsed')
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -80,7 +75,7 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
       id: 'formatOnSave',
       category: 'commonlyUsed',
       label: 'Editor: Format On Save',
-      description: 'Format a file on save. A formatter must be available and the editor must not be shutting down. When Files: Auto Save is set to afterDelay, the file will only be formatted when saved explicitly.',
+      description: 'Format the file when you press Ctrl+S. Works for JavaScript, TypeScript, JSON, HTML and CSS. Auto Save does not format.',
       type: 'checkbox',
       value: settings.formatOnSave || false,
       onChange: (val) => setSetting('formatOnSave', val)
@@ -99,21 +94,6 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
       ],
       value: settings.autoSave || 'afterDelay',
       onChange: (val) => setSetting('autoSave', val)
-    },
-    {
-      id: 'defaultFormatter',
-      category: 'commonlyUsed',
-      label: 'Editor: Default Formatter',
-      description: 'Defines a default formatter which takes precedence over all other formatter settings. Must be the identifier of an extension contributing a formatter.',
-      type: 'select',
-      options: [
-        { id: 'None', name: 'None' },
-        { id: 'Prettier', name: 'Prettier' },
-        { id: 'ESLint', name: 'ESLint' },
-        { id: 'Aeres AI Formatter', name: 'Aeres AI Formatter' }
-      ],
-      value: settings.defaultFormatter || 'None',
-      onChange: (val) => setSetting('defaultFormatter', val)
     },
     // Text Editor Category
     {
@@ -164,7 +144,6 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
       value: settings.minimap !== false,
       onChange: (val) => setSetting('minimap', val)
     },
-    // Workbench Category
     // Themes Category
     {
       id: 'workbenchTheme',
@@ -199,34 +178,7 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
       onChange: (val) => setProductIconTheme(val),
       sub: 'productIcons'
     },
-    {
-      id: 'startupEditor',
-      category: 'workbench',
-      label: 'Workbench: Startup Editor',
-      description: 'Controls which editor is shown at startup.',
-      type: 'select',
-      options: [
-        { id: 'none', name: 'none' },
-        { id: 'welcomePage', name: 'welcomePage' },
-        { id: 'newUntitledFile', name: 'newUntitledFile' }
-      ],
-      value: settings.startupEditor || 'welcomePage',
-      onChange: (val) => setSetting('startupEditor', val)
-    },
     // Window Category
-    {
-      id: 'titleBarStyle',
-      category: 'window',
-      label: 'Window: Title Bar Style',
-      description: 'Adjust the appearance of the window title bar.',
-      type: 'select',
-      options: [
-        { id: 'custom', name: 'custom' },
-        { id: 'native', name: 'native' }
-      ],
-      value: settings.titleBarStyle || 'custom',
-      onChange: (val) => setSetting('titleBarStyle', val)
-    },
     {
       id: 'zoomLevel',
       category: 'window',
@@ -240,66 +192,18 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
     {
       id: 'chatSuggestions',
       category: 'chat',
-      label: 'Chat: Live Suggestions',
-      description: 'Enable real-time AI suggestions inside the Chat and Agent panels.',
+      label: 'AI: Inline Suggestions',
+      description: 'Show AI suggestions in the editor while you type.',
       type: 'checkbox',
       value: settings.chatSuggestions !== false,
       onChange: (val) => setSetting('chatSuggestions', val)
     },
     {
-      id: 'groqApiKey',
+      id: 'ai',
       category: 'chat',
-      label: 'AI: Groq API Key',
-      description: 'Set your Groq API Key for the RAG and AI features. Overrides the backend .env default.',
-      type: 'text',
-      value: settings.groqApiKey || '',
-      onChange: (val) => setSetting('groqApiKey', val)
-    },
-    // Features Category
-    {
-      id: 'commandHistory',
-      category: 'features',
-      label: 'Features: Command Palette History',
-      description: 'Controls the number of recently used commands kept in history.',
-      type: 'number',
-      value: settings.commandHistory || 50,
-      onChange: (val) => setSetting('commandHistory', parseInt(val) || 50)
-    },
-    // Application Category
-    {
-      id: 'telemetryLevel',
-      category: 'application',
-      label: 'Application: Telemetry Level',
-      description: 'Enable telemetry collection to help improve Aeres IDE.',
-      type: 'select',
-      options: [
-        { id: 'all', name: 'all' },
-        { id: 'error', name: 'error' },
-        { id: 'crash', name: 'crash' },
-        { id: 'off', name: 'off' }
-      ],
-      value: settings.telemetryLevel || 'off',
-      onChange: (val) => setSetting('telemetryLevel', val)
-    },
-    // Security Category
-    {
-      id: 'workspaceTrust',
-      category: 'security',
-      label: 'Security: Workspace Trust',
-      description: 'Controls whether Aeres IDE prompts you to trust folders before opening.',
-      type: 'checkbox',
-      value: settings.workspaceTrust !== false,
-      onChange: (val) => setSetting('workspaceTrust', val)
-    },
-    // Extensions Category
-    {
-      id: 'extensionsAutoUpdate',
-      category: 'extensions',
-      label: 'Extensions: Auto Update',
-      description: 'Automatically install updates for extensions.',
-      type: 'checkbox',
-      value: settings.extensionsAutoUpdate !== false,
-      onChange: (val) => setSetting('extensionsAutoUpdate', val)
+      label: 'AI: Provider and Model',
+      description: 'Which AI answers in chat, agent and suggestions. A stronger model finishes harder tasks.',
+      type: 'ai'
     }
   ]
 
@@ -333,33 +237,14 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
             <span>Settings</span>
           </div>
           <div className="flex items-center gap-3">
-            <button 
-              type="button"
-              title="Open Settings (JSON)"
-              onClick={() => {
-                const state = useStore.getState();
-                const settingsContent = JSON.stringify(state.editorSettings || {}, null, 2);
-                state.openTab({
-                  path: 'settings.json',
-                  name: 'settings.json',
-                  content: settingsContent,
-                  language: 'json',
-                  virtual: true
-                });
-                onClose();
-              }}
-              className="hover:text-white transition flex items-center justify-center"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13a1 1 0 0 0 1-1V9a1 1 0 0 1 1-1h1M16 13a1 1 0 0 1-1-1V9a1 1 0 0 0-1-1h-1M12 11h.01"/></svg>
-            </button>
-            <button onClick={onClose} className="hover:text-white transition flex items-center justify-center">
+            <button aria-label="Close settings" title="Close settings" onClick={onClose} className="hover:text-white transition flex items-center justify-center">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
             </button>
           </div>
         </div>
 
         {/* 2. Search and Tabs Header */}
-        <div className="bg-[#252526] px-6 pt-3 pb-0 border-b border-[#2d2d2d] flex flex-col gap-2 shrink-0 select-none">
+        <div className="bg-[#252526] px-6 py-3 border-b border-[#2d2d2d] flex flex-col gap-2 shrink-0 select-none">
           <div className="flex items-center justify-between">
             {/* Search Input Box */}
             <div className="relative w-96">
@@ -374,29 +259,8 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
               </div>
             </div>
-            {/* Sync Status */}
-            <div className="text-[10.5px] text-[#969696]">
-              Last synced: 0 secs ago
-            </div>
           </div>
 
-          {/* User / Workspace Tabs */}
-          <div className="flex gap-5 text-xs mt-1">
-            <button 
-              className={`pb-2 px-1 relative transition-colors ${activeTab === 'user' ? 'text-white font-medium' : 'text-[#969696] hover:text-white'}`}
-              onClick={() => setActiveTab('user')}
-            >
-              User
-              {activeTab === 'user' && <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#007acc]" />}
-            </button>
-            <button 
-              className={`pb-2 px-1 relative transition-colors ${activeTab === 'workspace' ? 'text-white font-medium' : 'text-[#969696] hover:text-white'}`}
-              onClick={() => setActiveTab('workspace')}
-            >
-              Workspace
-              {activeTab === 'workspace' && <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#007acc]" />}
-            </button>
-          </div>
         </div>
 
         {/* 3. Main Workspace Layout */}
@@ -418,9 +282,6 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
                 }`}
               >
                 <div className="flex items-center gap-1">
-                  <span className="text-[#858585] text-[10px] w-3">
-                    {cat.hasSub ? '›' : ''}
-                  </span>
                   <span>{cat.name}</span>
                 </div>
               </button>
@@ -436,21 +297,21 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
             {selectedCategory === 'themes' && searchQuery === '' && (
               <div className="flex gap-4 border-b border-[#2d2d2d] mb-4 select-none">
                 <button 
-                  className={`pb-2 px-1 relative text-[11px] uppercase tracking-wider font-bold transition-all ${themeTab === 'color' ? 'text-aeres-violet' : 'text-[#969696] hover:text-white'}`}
+                  className={`pb-2 px-1 relative text-[12px] uppercase tracking-wider font-bold transition-all ${themeTab === 'color' ? 'text-aeres-violet' : 'text-[#969696] hover:text-white'}`}
                   onClick={() => setThemeTab('color')}
                 >
                   Color Themes
                   {themeTab === 'color' && <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-aeres-violet" />}
                 </button>
                 <button 
-                  className={`pb-2 px-1 relative text-[11px] uppercase tracking-wider font-bold transition-all ${themeTab === 'fileIcons' ? 'text-aeres-violet' : 'text-[#969696] hover:text-white'}`}
+                  className={`pb-2 px-1 relative text-[12px] uppercase tracking-wider font-bold transition-all ${themeTab === 'fileIcons' ? 'text-aeres-violet' : 'text-[#969696] hover:text-white'}`}
                   onClick={() => setThemeTab('fileIcons')}
                 >
                   File Icon Themes
                   {themeTab === 'fileIcons' && <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-aeres-violet" />}
                 </button>
                 <button 
-                  className={`pb-2 px-1 relative text-[11px] uppercase tracking-wider font-bold transition-all ${themeTab === 'productIcons' ? 'text-aeres-violet' : 'text-[#969696] hover:text-white'}`}
+                  className={`pb-2 px-1 relative text-[12px] uppercase tracking-wider font-bold transition-all ${themeTab === 'productIcons' ? 'text-aeres-violet' : 'text-[#969696] hover:text-white'}`}
                   onClick={() => setThemeTab('productIcons')}
                 >
                   Product Icon Themes
@@ -464,9 +325,9 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
                 <section>
                   <h3 className="text-[14px] font-semibold text-white mb-3">Getting Started Checklist</h3>
                   <ul className="list-disc pl-5 space-y-2 text-[#969696] leading-relaxed">
-                    <li><strong className="text-[#cccccc]">Start Backend:</strong> Run <code className="bg-[#3c3c3c] px-1.5 py-0.5 rounded text-white font-mono">uvicorn app.server:app --reload --port 8008</code> in the python-backend folder.</li>
-                    <li><strong className="text-[#cccccc]">Start Frontend:</strong> Run <code className="bg-[#3c3c3c] px-1.5 py-0.5 rounded text-white font-mono">npm run dev</code> in the desktop-client folder.</li>
-                    <li><strong className="text-[#cccccc]">Set API Key:</strong> Add your Groq API key in Settings &gt; Chat.</li>
+                    <li><strong className="text-[#cccccc]">Open a folder:</strong> File &gt; Open Folder, or Ctrl+O.</li>
+                    <li><strong className="text-[#cccccc]">Choose your AI:</strong> Settings &gt; AI. Pick a provider, add your key and press Test.</li>
+                    <li><strong className="text-[#cccccc]">Run a file:</strong> The Run button above the editor, or Ctrl+F5.</li>
                   </ul>
                 </section>
 
@@ -497,11 +358,11 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
                     </div>
                     <div>
                       <strong className="text-[#cccccc] block mb-0.5">Health Scanner</strong>
-                      Available in the bottom panel. Scans the workspace for deprecated code and generates AI auto-fixes.
+                      A tab of the right panel. The AI looks for security problems and weak spots, and offers fixes that you review first.
                     </div>
                     <div>
                       <strong className="text-[#cccccc] block mb-0.5">Dependency Radar</strong>
-                      Available in the bottom panel. Visualizes project dependencies as an interactive graph and checks for CVE vulnerabilities.
+                      In the left bar. Shows which of your packages are old, abandoned or have known vulnerabilities, and how to update them.
                     </div>
                   </div>
                 </section>
@@ -511,7 +372,7 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
                   <div className="space-y-4 text-[#969696] leading-relaxed">
                     <div>
                       <strong className="text-[#cccccc] block mb-0.5">Q: AI features are failing or returning errors.</strong>
-                      A: Ensure the Python backend is running on port 8008 and your GROQ_API_KEY is configured in Settings.
+                      A: Open Settings &gt; AI and press Test. It says what is wrong: the key, the model or the connection.
                     </div>
                     <div>
                       <strong className="text-[#cccccc] block mb-0.5">Q: Git panel shows "Not a git repository".</strong>
@@ -519,7 +380,7 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
                     </div>
                     <div>
                       <strong className="text-[#cccccc] block mb-0.5">Q: Terminal says "failed to run 'cargo metadata'" or "linker 'link.exe' not found"</strong>
-                      A: Aeres runs inside a Tauri wrapper which requires Rust. Install Rust from <code className="text-white">rustup.rs</code>. Windows users must also install the <strong>Microsoft C++ Build Tools</strong> from the Visual Studio Installer. Restart your terminal after installing.
+                      A: Your own project needs Rust for this. Install it from <code className="text-white">rustup.rs</code>. Windows users must also install the <strong>Microsoft C++ Build Tools</strong> from the Visual Studio Installer. Restart your terminal after installing.
                     </div>
                   </div>
                 </section>
@@ -536,12 +397,14 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
                     </div>
 
                     {/* Description */}
-                    <div className="text-[#969696] leading-relaxed mb-3 text-[11.5px]">
+                    <div className="text-[#969696] leading-relaxed mb-3 text-[12px]">
                       {item.description}
                     </div>
 
                     {/* Dynamic Inputs according to Setting Type */}
                     <div className="mt-2.5">
+                      {item.type === 'ai' && <AiSettings />}
+
                       {item.type === 'number' && (
                         <input
                           type="number"
@@ -562,9 +425,9 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
                         </label>
                       )}
 
-                      {item.type === 'text' && (
+                      {(item.type === 'text' || item.type === 'password') && (
                         <input
-                          type="text"
+                          type={item.type}
                           value={item.value}
                           onChange={(e) => item.onChange(e.target.value)}
                           className="w-full max-w-sm bg-[#3c3c3c] text-white border border-[#3c3c3c] focus:border-[#007acc] rounded px-2 py-1 text-xs outline-none transition-colors"
@@ -599,8 +462,8 @@ export default function AeresSettingsModal({ onClose, initialCategory, initialTa
         </div>
 
         {/* 4. Footer Status / Save block */}
-        <div className="px-6 py-3.5 bg-[#252526] border-t border-[#2d2d2d] flex justify-between items-center shrink-0 text-[11px] text-[#969696]">
-          <span>All modified settings are synchronized and saved automatically.</span>
+        <div className="px-6 py-3.5 bg-[#252526] border-t border-[#2d2d2d] flex justify-between items-center shrink-0 text-[12px] text-[#969696]">
+          <span>Changes are saved at once.</span>
           <button 
             onClick={onClose}
             className="px-5 py-1.5 bg-[#007acc] text-white font-medium rounded hover:bg-[#0062a3] transition active:scale-[0.98] cursor-pointer"

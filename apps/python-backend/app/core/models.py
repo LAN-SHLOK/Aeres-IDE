@@ -56,6 +56,7 @@ class Severity(str, Enum):
     high = "high"
     medium = "medium"
     low = "low"
+    info = "info"
 
 
 class DeprecationFlag(BaseModel):
@@ -74,10 +75,6 @@ class ModernizeRequest(BaseModel):
     dep_name: Optional[str] = None
 
 
-class ProjectScanRequest(BaseModel):
-    file_paths: List[str] = Field(..., max_length=500)
-
-
 class HealthScanRequest(BaseModel):
     root_path: str
 
@@ -86,42 +83,13 @@ class RagQueryRequest(BaseModel):
     question: str
     context: str = ""
     root_path: Optional[str] = None
-
-
-class ComplexityRequest(BaseModel):
-    content: str
-    language: str
-
-
-class CompletionRequest(BaseModel):
-    prefix: str
-    suffix: str
-    language: str
-    file_path: str
-
-
-class ExplainRequest(BaseModel):
-    selection: str
-    language: str
+    history: list[dict] = []
 
 
 class GenerateRequest(BaseModel):
     comment: str
     context: str
     language: str
-
-
-class TimingIngestRequest(BaseModel):
-    file_path: str
-    timings: List[dict]
-
-
-class ObservationRequest(BaseModel):
-    file_path: str
-    function_name: str
-    inputs: List[Any] = Field(default_factory=list)
-    output: Any = None
-    error: Optional[str] = None
 
 
 class GenerateTestsRequest(BaseModel):

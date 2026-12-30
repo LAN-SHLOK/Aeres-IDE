@@ -40,51 +40,36 @@ const Icons = {
 
 const PLAYGROUND_SNIPPETS = {
   json: {
-    filename: 'settings.json',
+    filename: 'package.json',
     lang: 'JSON',
-    command: 'cat .aeres/settings.json',
+    command: 'npm run dev',
     code: `{
-  "aeres.ai.model": "groq-llama-3-70b-speculative",
-  "aeres.ai.localOnly": true,
-  "aeres.terminal.shell": "powershell.exe",
-  "aeres.catalyst.batchSize": 5,
-  "aeres.radar.circularCheck": true
+  "name": "my-app",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest"
+  }
 }`
   },
   python: {
-    filename: 'health_trigger.py',
+    filename: 'prices.py',
     lang: 'PYTHON',
-    command: 'python -m app.agents.health_agent',
-    code: `from app.agents.health_agent import ProjectHealthAgent
-import asyncio
- 
-async def main():
-    agent = ProjectHealthAgent(workspace_path="./src")
-    
-    # Scan for exceptions and traceback loops
-    findings = await agent.scan_and_heal()
-    
-    if findings.is_healthy:
-        print("Project is healthy. Build clean.")
-    else:
-        print(f"Applied {len(findings.patches)} autonomous patches.")
+    command: 'python prices.py',
+    code: `def total(prices: list[float], tax: float) -> float:
+    # Click left of a line number to stop here with F5
+    return round(sum(prices) * (1 + tax), 2)
  
 if __name__ == "__main__":
-    asyncio.run(main())`
+    print(total([9.99, 5.00], tax=0.18))`
   },
   javascript: {
-    filename: 'catalyst.config.js',
+    filename: 'hello.js',
     lang: 'JAVASCRIPT',
-    command: 'npm run catalyst:modernize',
-    code: `export default {
-  target: './apps/web-frontend/src',
-  catalyst: {
-    engine: 'groq-ast-vector',
-    batchRefactor: true,
-    modernizeApis: ['legacy-react-hooks', 'moment->date-fns']
-  },
-  exclude: ['**/__tests__/**', '**/node_modules/**'],
-  safetyThreshold: 0.95
+    command: 'node hello.js',
+    code: `const names = ['Ada', 'Linus', 'Grace']
+ 
+for (const name of names) {
+  console.log(\`Hello, \${name}!\`)
 }`
   }
 }
@@ -101,7 +86,7 @@ const DOCUMENTATION_SECTIONS = [
         content: (
           <div>
             <p className="text-white/70 leading-relaxed text-sm font-semibold mb-6">
-              Aeres IDE is a fully-local, high-performance development environment built on Tauri (Rust) and React. It deeply integrates autonomous AI agents powered by Groq's LLM inference into every layer of the development workflow — from code editing and debugging to dependency scanning and architecture visualization.
+              Aeres IDE is a local, high-performance development environment built on Tauri (Rust) and React. It deeply integrates AI agents, running on the AI service you choose, into every layer of the development workflow — from code editing and debugging to dependency scanning and architecture visualization.
             </p>
 
             <div className="my-8 flex gap-4 p-5 rounded-3xl bg-[#13141f] border border-white/10 shadow-[4px_4px_0px_#000000] relative overflow-hidden group">
@@ -109,7 +94,7 @@ const DOCUMENTATION_SECTIONS = [
               <div className="relative z-10 font-sans text-left">
                 <span className="text-white font-black text-sm block mb-1">Local-First Architecture</span>
                 <span className="text-white/60 text-xs font-bold leading-relaxed block text-left">
-                  Your source code never leaves your machine. All AI inference calls go through your own API keys (Groq BYOK). All file operations, git commands, and terminal sessions run locally via Tauri's native Rust backend. No telemetry is sent externally.
+                  Your files stay on your machine. When you use an AI feature, your question and the related code are sent to the AI service you chose, with your own API key. With Ollama, they stay on your PC. All file operations, git commands, and terminal sessions run locally via Tauri's native Rust backend. No telemetry is sent externally.
                 </span>
               </div>
             </div>
@@ -126,7 +111,7 @@ const DOCUMENTATION_SECTIONS = [
               </div>
               <div className="p-5 rounded-3xl bg-[#13141f] border border-white/10 shadow-[3px_3px_0px_#000000]">
                 <span className="font-extrabold text-white block mb-2 font-display">Python AI Backend</span>
-                <p className="text-white/60 text-xs font-semibold leading-relaxed font-sans">FastAPI server with 22 endpoint modules, AI agent loop, RAG engine (ChromaDB), LSP bridge, and Groq LLM gateway.</p>
+                <p className="text-white/60 text-xs font-semibold leading-relaxed font-sans">FastAPI server with the AI agent loop, code index (ChromaDB), language server bridge, and the connection to your AI service.</p>
               </div>
             </div>
           </div>
@@ -163,7 +148,7 @@ const DOCUMENTATION_SECTIONS = [
               echo GROQ_API_KEY=your_key_here &gt; .env<br />
               <br />
               # Start the server<br />
-              uvicorn app.server:app --reload --port 8008
+              python main.py
             </pre>
 
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">3. Start the Tauri Frontend</h3>
@@ -178,7 +163,7 @@ const DOCUMENTATION_SECTIONS = [
               <div className="font-sans text-left">
                 <span className="text-white font-black text-sm block mb-1">API Key Setup</span>
                 <span className="text-white/60 text-xs font-bold leading-relaxed block text-left">
-                  Get a free Groq API key at console.groq.com. You can also configure it later inside the IDE via Settings &gt; Chat &gt; Groq API Key, or through the Onboarding modal that appears on first launch.
+                  Choose your AI service and paste its key when Aeres starts for the first time, or later in Settings &gt; AI. Groq has free keys at console.groq.com. The .env file above is only needed when you work on Aeres itself.
                 </span>
               </div>
             </div>
@@ -306,20 +291,20 @@ const DOCUMENTATION_SECTIONS = [
 
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">Agent Tool-Use Loop</h3>
             <p className="text-white/60 text-xs font-semibold leading-relaxed font-sans mb-6 text-left">
-              The AI agent operates in a tool-use loop powered by Groq (GPT OSS 120 B). It can invoke the following tools autonomously:
+              The AI agent operates in a tool-use loop with the AI model you chose. It can invoke the following tools autonomously:
             </p>
             <ul className="list-disc pl-6 space-y-2 text-white/60 text-xs font-bold leading-relaxed font-sans mb-8 text-left">
-              <li><strong>read_file:</strong> Read any file in your workspace to understand context.</li>
+              <li><strong>read_file:</strong> Read files in your workspace to understand context.</li>
               <li><strong>edit_file:</strong> Apply surgical line-range edits using unified diffs.</li>
               <li><strong>create_file:</strong> Create new files in your project.</li>
-              <li><strong>run_command:</strong> Execute shell commands and observe output.</li>
+              <li><strong>run_command:</strong> Run a shell command after you approve it.</li>
               <li><strong>search_codebase:</strong> Search across all workspace files using ripgrep-style matching.</li>
               <li><strong>list_directory:</strong> Browse the file tree to discover project structure.</li>
             </ul>
 
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">RAG Engine</h3>
             <p className="text-white/60 text-xs font-semibold leading-relaxed font-sans mb-6 text-left">
-              The chat is augmented with a Retrieval-Augmented Generation engine backed by ChromaDB. When you ingest documentation or your codebase, the RAG engine creates vector embeddings (using the all-MiniLM-L6-v2 model) that are searched during every query to provide relevant context to the LLM.
+              The chat is augmented with a Retrieval-Augmented Generation engine backed by ChromaDB. When you ingest documentation or your codebase, the RAG engine creates vector embeddings (using the BGE-small model, on your PC) that are searched during every query to provide relevant context to the LLM.
             </p>
           </div>
         )
@@ -376,7 +361,7 @@ const DOCUMENTATION_SECTIONS = [
             <ul className="list-disc pl-6 space-y-2 text-white/60 text-xs font-bold leading-relaxed font-sans mb-8 text-left">
               <li><strong>AST Parsing:</strong> Aeres builds a deep structural map of your files, identifying exact API calls, variable scopes, and dependencies.</li>
               <li><strong>Vector Embeddings:</strong> We utilize local vector search to find similar legacy patterns scattered across your project, ensuring no obsolete code is missed.</li>
-              <li><strong>Batch Execution:</strong> The Groq LLM agent securely orchestrates the rewrites locally via the Python FastAPI sidecar, producing a massive unified diff for you to review and apply.</li>
+              <li><strong>Batch Execution:</strong> The AI rewrites each file after you approve the plan, producing a massive unified diff for you to review and apply.</li>
             </ul>
           </div>
         )
@@ -441,7 +426,7 @@ const DOCUMENTATION_SECTIONS = [
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">Supported Languages</h3>
             <ul className="list-disc pl-6 space-y-2 text-white/60 text-xs font-bold leading-relaxed font-sans mb-8 text-left">
               <li><strong>JavaScript/TypeScript:</strong> typescript-language-server</li>
-              <li><strong>Python:</strong> jedi-language-server or pylsp</li>
+              <li><strong>Python:</strong> built in (Jedi)</li>
               <li><strong>Rust:</strong> rust-analyzer</li>
               <li><strong>Go:</strong> gopls</li>
               <li><strong>C/C++:</strong> clangd</li>
@@ -554,7 +539,7 @@ const DOCUMENTATION_SECTIONS = [
             <ul className="list-disc pl-6 space-y-2 text-white/60 text-xs font-bold leading-relaxed font-sans mb-8 text-left">
               <li><strong>Status & Diff:</strong> View changed files with color-coded indicators. Click a file to see the inline diff.</li>
               <li><strong>Stage & Unstage:</strong> Stage individual files or all changes with one click.</li>
-              <li><strong>Commit:</strong> Write commit messages. Use the "AI Generate" button to auto-generate a commit message from the staged diff using Groq.</li>
+              <li><strong>Commit:</strong> Write commit messages. Use the "AI Generate" button to auto-generate a commit message from the staged diff.</li>
               <li><strong>Branch Management:</strong> Create, switch, and delete branches from the dropdown.</li>
               <li><strong>Push, Pull, Fetch:</strong> Sync with remote repositories. Supports credential entry for private repos.</li>
               <li><strong>Stash & Pop:</strong> Save and restore work-in-progress changes.</li>
@@ -577,7 +562,7 @@ const DOCUMENTATION_SECTIONS = [
         content: (
           <div>
             <p className="text-white/70 leading-relaxed text-sm font-semibold mb-6">
-              Aeres includes a full graphical debugger powered by the Debug Adapter Protocol (DAP). It supports Node.js and Python debugging with breakpoints, step controls, variable inspection, call stack navigation, and a debug console.
+              Aeres includes a full graphical debugger powered by the Debug Adapter Protocol (DAP). It supports Python debugging with breakpoints, step controls, variable inspection, call stack navigation, and a debug console.
             </p>
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">How to Debug</h3>
             <ul className="list-disc pl-6 space-y-2 text-white/60 text-xs font-bold leading-relaxed font-sans mb-8 text-left">
@@ -692,17 +677,16 @@ const DOCUMENTATION_SECTIONS = [
         content: (
           <div>
             <p className="text-white/70 leading-relaxed text-sm font-semibold mb-6">
-              Aeres IDE uses a Bring-Your-Own-Key (BYOK) model. All API keys are stored locally on your machine in a platform-specific config directory (managed by platformdirs). Keys are never transmitted externally except to the LLM provider you configure.
+              Aeres IDE uses a Bring-Your-Own-Key (BYOK) model. Keys are kept in the password store of Windows (Credential Manager) and are only sent to the service they belong to.
             </p>
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">Available Keys</h3>
             <ul className="list-disc pl-6 space-y-2 text-white/60 text-xs font-bold leading-relaxed font-sans mb-8 text-left">
-              <li><strong>GROQ_API_KEY:</strong> Required for all AI features (chat, agent, health scan, modernize, auto-commit). Get a free key at console.groq.com.</li>
-              <li><strong>GOOGLE_API_KEY:</strong> Optional. Used for the diagram engine if configured.</li>
-              <li><strong>GITHUB_TOKEN:</strong> Optional. Enables private repository access for git operations.</li>
+              <li><strong>AI key:</strong> Needed for chat, agent, Modernize, AI fixes and commit messages. Works with Groq, Anthropic, OpenAI, Google Gemini, OpenRouter and other compatible services. Ollama needs no key.</li>
+              <li><strong>Git token:</strong> Optional. For push and pull with private repositories.</li>
             </ul>
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">Where Keys Are Stored</h3>
             <p className="text-white/60 text-xs font-semibold leading-relaxed font-sans mb-6 text-left">
-              Keys are saved to a config.env file inside your platform's user config directory (e.g., C:\Users\you\AppData\Local\Aeres\AeresIDE\config.env on Windows). You can also set them via the .env file in the python-backend folder, or through the Onboarding modal / Settings panel in the IDE.
+              Enter them in Settings &gt; AI. They are saved in the Windows Credential Manager, not in your project. If you run the backend from source, it can also read GROQ_API_KEY from a .env file, which is plain text.
             </p>
           </div>
         )
@@ -719,11 +703,10 @@ const DOCUMENTATION_SECTIONS = [
             </p>
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">Security Architecture</h3>
             <ul className="list-disc pl-6 space-y-2 text-white/60 text-xs font-bold leading-relaxed font-sans mb-8 text-left">
-              <li><strong>CORS Policy:</strong> The backend uses a strict allow_origin_regex that only permits requests from localhost, 127.0.0.1, and tauri://localhost. External websites cannot access your local backend.</li>
-              <li><strong>JWT Authentication:</strong> Production deployments use Clerk JWT (RS256) with JWKS auto-rotation. In local development, authentication gracefully degrades to a stub user.</li>
-              <li><strong>API Key Isolation:</strong> Keys are stored in user-specific directories via platformdirs, never in the project repository. The /api/keys endpoint masks key values in responses.</li>
-              <li><strong>File Access:</strong> All file operations go through Tauri's IPC bridge with OS-native permission controls.</li>
-              <li><strong>Terminal Safety:</strong> Terminals use native PTY via the portable-pty Rust crate. No shell injection is possible through the UI.</li>
+              <li><strong>Local Backend:</strong> It listens on 127.0.0.1 only and accepts requests only from the Aeres window, with a secret that is new at every start. Websites and other programs are refused.</li>
+              <li><strong>Keys:</strong> Kept in the Windows Credential Manager, never in the project.</li>
+              <li><strong>AI Agent:</strong> It can only use files inside the open project, and asks before every edit and command.</li>
+              <li><strong>Folder Trust:</strong> Aeres asks before tools of a new folder may run. Aeres is not a sandbox: the terminal and Run use your own permissions.</li>
               <li><strong>WebSocket Scope:</strong> LSP and DAP WebSocket connections are scoped to 127.0.0.1 only.</li>
             </ul>
           </div>
@@ -737,7 +720,7 @@ const DOCUMENTATION_SECTIONS = [
         content: (
           <div>
             <p className="text-white/70 leading-relaxed text-sm font-semibold mb-6">
-              Open Settings with Ctrl+, or via File &gt; Preferences &gt; Settings. Settings are organized into categories in the sidebar. You can also open the raw JSON by clicking the JSON icon in the Settings header.
+              Open Settings with Ctrl+, or via File &gt; Preferences &gt; Settings. Settings are organized into categories in the sidebar.
             </p>
             <h3 className="text-lg font-black text-white mt-8 mb-4 font-display text-left">Available Settings</h3>
             <div className="grid grid-cols-2 gap-2 text-xs font-mono mb-8 text-left">
@@ -749,8 +732,8 @@ const DOCUMENTATION_SECTIONS = [
               <span className="text-white/60 font-bold">Auto Save</span><span className="text-white font-extrabold">off, afterDelay, onFocusChange</span>
               <span className="text-white/60 font-bold">Format On Save</span><span className="text-white font-extrabold">Auto-format on save</span>
               <span className="text-white/60 font-bold">Color Theme</span><span className="text-white font-extrabold">9 themes: Cozy Y2K Dark, Nordic Frost, etc.</span>
-              <span className="text-white/60 font-bold">Groq API Key</span><span className="text-white font-extrabold">Configure under Chat category</span>
-              <span className="text-white/60 font-bold">Workspace Trust</span><span className="text-white font-extrabold">Prompt before opening untrusted folders</span>
+              <span className="text-white/60 font-bold">AI</span><span className="text-white font-extrabold">Service, key and models</span>
+              <span className="text-white/60 font-bold">Workspace Trust</span><span className="text-white font-extrabold">Asks before tools of a new folder may run</span>
             </div>
           </div>
         )
@@ -1050,7 +1033,7 @@ export default function Docs() {
       {/* developer footer */}
       <footer className="mt-auto py-8 border-t-4 border-black bg-[#13141f] shadow-[0_-4px_0px_rgba(0,0,0,0.06)]">
         <div className="max-w-7xl mx-auto px-4 md:px-8 flex flex-col sm:flex-row justify-between items-center gap-4 text-[11px] text-white/60 font-mono">
-          <span>Â© 2026 Aeres IDE. Engineered for high-speed multi-agent workflows.</span>
+          <span>© 2026 Aeres IDE. Engineered for high-speed multi-agent workflows.</span>
           <div className="flex gap-4">
             <span className="hover:text-[#ff8ba7] cursor-pointer transition">API Specs</span>
             <span className="hover:text-[#ff8ba7] cursor-pointer transition">Status Radar</span>

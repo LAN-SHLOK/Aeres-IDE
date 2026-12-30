@@ -1,148 +1,141 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-import json
+"""Debugger bridge: passes Debug Adapter Protocol messages between the IDE and debugpy."""
+
 import asyncio
+import json
 import os
-import threading
+import shutil
+import socket
 import subprocess
+import threading
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from app.core.access import accept_websocket
 
 router = APIRouter()
+
+CONNECT_TIMEOUT = 15  # seconds; Python can start slowly on the first run
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
 
 class DAPProxy:
     def __init__(self, websocket: WebSocket):
         self.ws = websocket
+        self.loop = asyncio.get_running_loop()
         self.proc = None
         self.reader = None
         self.writer = None
+        self.read_task = None
+
+    async def _send(self, message: dict):
         try:
-            self.loop = asyncio.get_running_loop()
-        except RuntimeError:
-            self.loop = None
+            await self.ws.send_text(json.dumps(message))
+        except Exception:
+            pass  # the IDE closed the connection
+
+    async def _output(self, text: str, category: str = "stderr"):
+        await self._send({"type": "event", "event": "output", "body": {"output": text, "category": category}})
+
+    async def _fail(self, text: str):
+        await self._output(text)
+        await self.close()
+        await self._send({"type": "event", "event": "terminated"})
 
     async def launch(self, file_path: str):
-        cmd = None
-        if file_path.endswith(".py"):
-            cmd = f"python -Xfrozen_modules=off -m debugpy --listen 127.0.0.1:5678 --wait-for-client \"{file_path}\""
-        elif file_path.endswith((".js", ".ts", ".jsx", ".tsx")):
-            cmd = f"node --inspect-brk=127.0.0.1:5678 \"{file_path}\""
-        elif file_path.endswith(".go"):
-            cmd = f"dlv debug --headless --listen=127.0.0.1:5678 --api-version=2 --accept-multiclient \"{file_path}\""
-        elif file_path.endswith(".rb"):
-            cmd = f"rdbg --open --host 127.0.0.1 --port 5678 -c -- ruby \"{file_path}\""
-        elif file_path.endswith(".php"):
-            cmd = f"phpdbg -qrr \"{file_path}\""
-        
-        # Check for launch.json fallback
-        if not cmd:
-            workspace_dir = os.path.dirname(file_path)
-            # Find workspace root by looking for .aeres or .vscode or git
-            while workspace_dir and workspace_dir != os.path.dirname(workspace_dir):
-                aeres_launch = os.path.join(workspace_dir, ".aeres", "launch.json")
-                vscode_launch = os.path.join(workspace_dir, ".vscode", "launch.json")
-                if os.path.exists(aeres_launch):
-                    try:
-                        with open(aeres_launch, 'r') as f:
-                            configs = json.load(f).get("configurations", [])
-                            if configs: cmd = configs[0].get("command")
-                    except: pass
-                    break
-                if os.path.exists(vscode_launch):
-                    try:
-                        with open(vscode_launch, 'r') as f:
-                            configs = json.load(f).get("configurations", [])
-                            if configs: cmd = configs[0].get("command")
-                    except: pass
-                    break
-                workspace_dir = os.path.dirname(workspace_dir)
-
-        if not cmd:
-            await self.ws.send_text(json.dumps({"type": "event", "event": "output", "body": {"output": "Unsupported language for DAP. Create .aeres/launch.json to configure custom debug adapter.\n", "category": "stderr"}}))
+        if self.proc:
+            return
+        if not file_path.lower().endswith(".py") or not os.path.isfile(file_path):
+            await self._fail("Debugging works for Python files. Use Run for other languages.\n")
             return
 
+        port = _free_port()
+        # A list of arguments, never a shell string: a file name must not be able to run commands
+        # Look it up on PATH: Windows would otherwise prefer a python.exe next to this program
+        cmd = [shutil.which("python") or "python", "-u", "-Xfrozen_modules=off", "-m", "debugpy",
+               "--listen", f"127.0.0.1:{port}", "--wait-for-client", file_path]
         try:
             self.proc = subprocess.Popen(
-                cmd,
-                shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                stdin=subprocess.PIPE,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+                cmd, cwd=os.path.dirname(file_path) or None,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )
-        except Exception as e:
-            await self.ws.send_text(json.dumps({"type": "event", "event": "output", "body": {"output": f"Failed to launch debugger process: {e}\n", "category": "stderr"}}))
+        except OSError as e:
+            await self._fail(f"Could not start Python: {e}\n")
             return
+        for stream, category in ((self.proc.stdout, "stdout"), (self.proc.stderr, "stderr")):
+            threading.Thread(target=self._forward_output, args=(stream, category), daemon=True).start()
 
-        threading.Thread(target=self._read_stdout_sync, daemon=True).start()
-        threading.Thread(target=self._read_stderr_sync, daemon=True).start()
-
-        # Give the debugger server a moment to bind the port
-        await asyncio.sleep(1.5)
-        try:
-            self.reader, self.writer = await asyncio.open_connection("127.0.0.1", 5678)
-            asyncio.create_task(self.read_loop())
-            await self.ws.send_text(json.dumps({"type": "event", "event": "dap_connected"}))
-        except Exception as e:
-            await self.ws.send_text(json.dumps({"type": "event", "event": "output", "body": {"output": f"Failed to connect to debugger: {e}\n", "category": "stderr"}}))
-
-    def _read_stdout_sync(self):
-        if not self.proc or not self.proc.stdout or not self.loop: return
-        for line in iter(self.proc.stdout.readline, b''):
-            msg = json.dumps({"type": "event", "event": "output", "body": {"output": line.decode('utf-8', errors='replace'), "category": "stdout"}})
-            asyncio.run_coroutine_threadsafe(self.ws.send_text(msg), self.loop)
-
-    def _read_stderr_sync(self):
-        if not self.proc or not self.proc.stderr or not self.loop: return
-        for line in iter(self.proc.stderr.readline, b''):
-            msg = json.dumps({"type": "event", "event": "output", "body": {"output": line.decode('utf-8', errors='replace'), "category": "stderr"}})
-            asyncio.run_coroutine_threadsafe(self.ws.send_text(msg), self.loop)
-
-    async def read_loop(self):
+        deadline = self.loop.time() + CONNECT_TIMEOUT
         while True:
             try:
-                header = await self.reader.readuntil(b'\r\n\r\n')
-                content_length = int(header.decode('utf-8', errors='replace').split('Content-Length: ')[1].split('\r\n')[0])
-                body = await self.reader.readexactly(content_length)
-                msg = json.loads(body.decode('utf-8', errors='replace'))
-                await self.ws.send_text(json.dumps(msg))
-            except Exception:
-                await self.ws.send_text(json.dumps({"type": "event", "event": "terminated"}))
+                self.reader, self.writer = await asyncio.open_connection("127.0.0.1", port)
                 break
+            except OSError:
+                if self.proc.poll() is not None or self.loop.time() > deadline:
+                    await self._fail("The debugger did not start. If debugpy is missing, run: pip install debugpy\n")
+                    return
+                await asyncio.sleep(0.2)
+        self.read_task = asyncio.create_task(self._read_loop())
+        await self._send({"type": "event", "event": "dap_connected"})
 
-    async def send_to_dap(self, msg_str: str):
-        if not self.writer: return
-        body = msg_str.encode('utf-8')
-        header = f"Content-Length: {len(body)}\r\n\r\n".encode('utf-8')
-        self.writer.write(header + body)
-        await self.writer.drain()
+    def _forward_output(self, stream, category: str):
+        for line in iter(stream.readline, b""):
+            asyncio.run_coroutine_threadsafe(
+                self._output(line.decode("utf-8", errors="replace"), category), self.loop)
+
+    async def _read_loop(self):
+        try:
+            while True:
+                header = await self.reader.readuntil(b"\r\n\r\n")
+                length = int(header.decode("ascii").lower().split("content-length:")[1].split("\r\n")[0])
+                message = json.loads(await self.reader.readexactly(length))
+                # debugpy repeats the program's output, which already arrives from the process
+                if message.get("event") == "output" and message.get("body", {}).get("category") in ("stdout", "stderr"):
+                    continue
+                await self._send(message)
+        except (asyncio.IncompleteReadError, ConnectionError, OSError, ValueError, IndexError):
+            await self._send({"type": "event", "event": "terminated"})
+
+    async def send_to_dap(self, text: str):
+        if not self.writer:
+            return
+        body = text.encode("utf-8")
+        self.writer.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
+        try:
+            await self.writer.drain()
+        except ConnectionError:
+            pass
 
     async def close(self):
+        if self.read_task:
+            self.read_task.cancel()
         if self.writer:
             self.writer.close()
-        if self.proc:
-            try:
-                self.proc.terminate()
-            except:
-                pass
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
 
 
 @router.websocket("/ws")
 async def dap_websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
+    if not await accept_websocket(websocket):
+        return
     proxy = DAPProxy(websocket)
-    
     try:
         while True:
             data = await websocket.receive_text()
             msg = json.loads(data)
-            
             if msg.get("command") == "launch" and "file_path" in msg:
-                await proxy.launch(msg["file_path"])
-                # We do not forward the custom launch command to DAP yet.
-                # Wait for initialize instead.
+                await proxy.launch(str(msg["file_path"]))
             else:
                 await proxy.send_to_dap(data)
-                
     except WebSocketDisconnect:
-        await proxy.close()
+        pass
     except Exception as e:
         print(f"DAP WS Error: {e}")
+    finally:
         await proxy.close()

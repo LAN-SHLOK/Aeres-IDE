@@ -36,7 +36,7 @@ export default function WelcomeScreen() {
                    backgroundImage: 'linear-gradient(to right, rgba(255, 179, 193, 0.15) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 179, 193, 0.15) 1px, transparent 1px)',
                    backgroundColor: theme === 'cutie-dark' ? '#ffb3c1' : '#ff8ba7'
                  }}>
-              <span className="text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5">
+              <span className="text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5">
                 <Flower size={12} className="text-pink-500" /> Aeres Cutie OS v1.0
               </span>
               <div className="flex items-center gap-1">
@@ -56,7 +56,7 @@ export default function WelcomeScreen() {
               
               <div>
                 <h1 className="text-xl font-black text-black tracking-tight mb-1 font-mono">Welcome, Cute Coder!</h1>
-                <p className="text-[11px] text-black/70 max-w-xs mx-auto leading-relaxed flex items-center justify-center gap-1 mt-1">
+                <p className="text-[12px] text-black/70 max-w-xs mx-auto leading-relaxed flex items-center justify-center gap-1 mt-1">
                   Let's write beautiful, error-free code today with absolute zero eye strain! <Heart size={12} className="text-pink-500 fill-current" />
                 </p>
               </div>
@@ -89,14 +89,14 @@ export default function WelcomeScreen() {
               </div>
 
               <div className="w-full pt-4 border-t-2 border-dashed border-black/20 text-left">
-                <span className="text-[9px] font-black uppercase text-black/50 tracking-wider mb-2.5 block">Quick Shortcuts:</span>
+                <span className="text-[11px] font-black uppercase text-black/50 tracking-wider mb-2.5 block">Quick Shortcuts:</span>
                 <div className="space-y-2">
                   {shortcuts.map((s) => (
-                    <div key={s.label} className="flex items-center justify-between text-[10px]">
+                    <div key={s.label} className="flex items-center justify-between text-[11px]">
                       <span className="font-bold text-black/60">{s.label}</span>
                       <div className="flex gap-1">
                         {s.keys.split(' + ').map(key => (
-                          <kbd key={key} className="px-1.5 py-0.5 rounded border border-black bg-[#ffb3c1]/20 font-sans text-[8px] font-bold text-black">
+                          <kbd key={key} className="px-1.5 py-0.5 rounded border border-black bg-[#ffb3c1]/20 font-sans text-[10px] font-bold text-black">
                             {key}
                           </kbd>
                         ))}
@@ -109,7 +109,7 @@ export default function WelcomeScreen() {
             </div>
           </div>
           
-          <div className="mt-6 text-[8px] font-black tracking-widest uppercase opacity-45 text-slate-500 flex items-center justify-center gap-1.5">
+          <div className="mt-6 text-[10px] font-black tracking-widest uppercase opacity-45 text-slate-500 flex items-center justify-center gap-1.5">
             <Heart size={10} className="text-pink-500" /> SYSTEM IS SO COZY RIGHT NOW <Heart size={10} className="text-pink-500" />
           </div>
         </div>
@@ -163,7 +163,7 @@ export default function WelcomeScreen() {
                   <span className="text-[12px] text-aeres-muted group-hover:text-aeres-text transition-colors">{s.label}</span>
                   <div className="flex gap-1.5">
                     {s.keys.split(' + ').map(key => (
-                      <kbd key={key} className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 font-sans text-[10px] text-aeres-muted min-w-[30px] text-center">
+                      <kbd key={key} className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 font-sans text-[11px] text-aeres-muted min-w-[30px] text-center">
                         {key}
                       </kbd>
                     ))}
@@ -174,7 +174,7 @@ export default function WelcomeScreen() {
           </div>
         </div>
 
-        <div className="mt-20 text-[11px] text-aeres-muted/30 font-mono tracking-widest uppercase">
+        <div className="mt-20 text-[12px] text-aeres-muted/30 font-mono tracking-widest uppercase">
           AERES // SYSTEM READY
         </div>
       </div>

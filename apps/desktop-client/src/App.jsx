@@ -6,6 +6,11 @@ import { detectLanguage } from './utils/langDetect.js'
 import { invoke } from '@tauri-apps/api/core'
 import { openFolderAndResetTerminals } from './utils/workspaceActions.js'
 import { handleGlobalKeys } from './keybindings.js'
+import { confirmUnsaved } from './utils/fileActions.js'
+import { runCommand } from './commands.js'
+import KeybindingModal from './components/Overlays/KeybindingModal.jsx'
+import Toast from './components/Overlays/Toast.jsx'
+import EditorTabs from './components/Editor/EditorTabs.jsx'
 
 // Sidebars
 import FileTree from './components/Sidebar/FileTree.jsx'
@@ -18,6 +23,7 @@ const DebugPanel = lazy(() => import('./components/Sidebar/DebugPanel.jsx'))
 // Main Content
 import CodeCanvas from './components/Editor/CodeCanvas.jsx'
 const DatabaseViewer = lazy(() => import('./components/Editor/DatabaseViewer.jsx'))
+const CompareView = lazy(() => import('./components/Editor/CompareView.jsx'))
 const DependencyRadar = lazy(() => import('./components/Panels/DependencyRadar.jsx'))
 const CausalBlameMap = lazy(() => import('./components/Panels/CausalBlameMap.jsx'))
 const ArchVisualizer = lazy(() => import('./components/Panels/ArchVisualizer.jsx'))
@@ -41,13 +47,12 @@ import TerminalTabs from './components/Terminal/TerminalTabs.jsx'
 import CommandPalette from './components/Overlays/CommandPalette.jsx'
 import EnvSelector from './components/Overlays/EnvSelector.jsx'
 import QuickOpen from './components/Overlays/QuickOpen.jsx'
-import KeybindingModal from './components/Overlays/KeybindingModal.jsx'
 import DebugToolbar from './components/Editor/DebugToolbar.jsx'
-import EditorSettings from './components/Editor/EditorSettings.jsx'
 import AeresSettingsModal from './components/Overlays/AeresSettingsModal.jsx'
 import SnippetsModal from './components/Overlays/SnippetsModal.jsx'
 import RateLimitModal from './components/Overlays/RateLimitModal.jsx'
 import NewProjectWizard from './components/Overlays/NewProjectWizard.jsx'
+import { askTrust } from './utils/trust.js'
 import OnboardingModal from './components/Overlays/OnboardingModal.jsx'
 
 const ACTIVITY_ICONS = [
@@ -66,13 +71,6 @@ const ACTIVITY_ICONS = [
   { id: 'api', icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>, label: 'Aeres API Sandbox' },
 ]
 
-// Intentionally unused dummy component with an undefined reference
-// This is here specifically to trigger the Language Server so that the 
-// Architecture Map / Health Scanner will detect 1 Error and 1 Warning!
-function LSPHealthScannerTest() {
-  const unusedVariable = "This is a warning";
-  return undefinedVariableThatCausesAnError;
-}
 
 export default function App() {
   const authStatus = useStore((s) => s.authStatus)
@@ -107,7 +105,6 @@ export default function App() {
   const [loaded, setLoaded] = useState(false)
   const [termDragging, setTermDragging] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [editorSettingsOpen, setEditorSettingsOpen] = useState(false)
   const [aeresSettingsOpen, setAeresSettingsOpen] = useState(null) // { category, tab } | null
   const [snippetsOpen, setSnippetsOpen] = useState(false)
   const [rateLimitOpen, setRateLimitOpen] = useState(false)
@@ -119,7 +116,11 @@ export default function App() {
     // Dynamic theme migration: Default existing users (or first-time users) to 'cutie-dark'
     try {
       const localState = localStorage.getItem('aeres-ide-state')
-      if (localState) {
+      const moved = localStorage.getItem('aeres-theme-moved') // only once, so Aeres Dark can still be chosen
+      localStorage.setItem('aeres-theme-moved', '1')
+      if (moved) {
+        // keep the user's choice
+      } else if (localState) {
         const parsed = JSON.parse(localState)
         if (parsed?.state && (parsed.state.theme === 'dark' || parsed.state.theme === 'aeres' || !parsed.state.theme)) {
           parsed.state.theme = 'cutie-dark'
@@ -152,7 +153,10 @@ export default function App() {
           if (urlObj.pathname.includes('auth') || urlObj.searchParams.has('token')) {
             const token = urlObj.searchParams.get('token')
             const email = urlObj.searchParams.get('email') || 'user@aeres.ide'
-            if (token) {
+            // Any web page can open an aeres:// link: accept it only after "Login" was pressed here
+            if (token && !e.auth.takeLoginRequest()) {
+              console.warn('[App] Ignored a login link that was not requested from this app')
+            } else if (token) {
               e.auth.saveToken(token, email)
               setAuthStatus({ authenticated: true, email })
             }
@@ -190,8 +194,7 @@ export default function App() {
     }
   }, [setAuthStatus, setBackendUrl])
 
-  // Fail-closed API key gate: runs automatically after login.
-  // Never lets the user enter the IDE until backend confirms is_configured === true.
+  // After login: wait for the backend, and let new users choose their AI once.
   useEffect(() => {
     if (!authStatus.authenticated) return
     let cancelled = false
@@ -214,7 +217,7 @@ export default function App() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const data = await res.json()
         if (cancelled) return
-        setApiStatus(data && data.is_configured === true ? 'configured' : 'missing')
+        setApiStatus(data?.is_configured || localStorage.getItem('aeres-ai-chosen') || window.electron?.ai?.getKey('groq') ? 'configured' : 'missing')
       } catch (err) {
         if (cancelled) return
         if (retries > 0) {
@@ -231,19 +234,8 @@ export default function App() {
   }, [authStatus.authenticated, backendUrl, apiCheckAttempt, setBackendUrl])
 
   useEffect(() => {
-    // Only auto-open settings after login AND API onboarding are complete.
-    if (!authStatus.authenticated || apiStatus !== 'configured') return
-    const state = useStore.getState();
-    const settings = state.editorSettings || {};
-    const hasSeenPrompt = localStorage.getItem('aeres-api-key-prompt-seen');
-    if (!settings.groqApiKey && !hasSeenPrompt) {
-      const timer = setTimeout(() => {
-        setAeresSettingsOpen({ category: 'chat' });
-        localStorage.setItem('aeres-api-key-prompt-seen', 'true');
-      }, 1500);
-      return () => clearTimeout(timer);
-    }
-  }, [authStatus.authenticated, apiStatus, setAeresSettingsOpen])
+    if (loaded && authStatus.authenticated && apiStatus === 'configured') askTrust(rootPath)
+  }, [loaded, authStatus.authenticated, apiStatus, rootPath])
 
   useEffect(() => {
     // Inject active theme class name to document element for targeted retro styles
@@ -331,119 +323,48 @@ export default function App() {
     })
   }, [theme])
 
-  // Dynamic Keyboard shortcuts for all IDE features (High-fidelity operational keybindings)
+  const zoomLevel = useStore((s) => s.editorSettings.zoomLevel || 0)
   useEffect(() => {
-    let keyBuffer = ''
-    const handleKeys = async (e) => {
-      await handleGlobalKeys(e, { setAeresSettingsOpen })
-    }
-    window.addEventListener('keydown', handleKeys)
-    return () => window.removeEventListener('keydown', handleKeys)
-  }, [setAeresSettingsOpen])
+    window.electron?.window?.setZoom?.(zoomLevel).catch((e) => console.warn('[App] Zoom failed:', e))
+  }, [zoomLevel])
+
+  // Ask about unsaved files before the window closes
+  useEffect(() => {
+    if (!window.electron?.window?.onCloseRequested) return
+    return window.electron.window.onCloseRequested(() => confirmUnsaved(useStore.getState().tabs))
+  }, [])
+
+  // Keyboard shortcuts, before the editor and the panels see the key
+  useEffect(() => {
+    window.addEventListener('keydown', handleGlobalKeys, true)
+    return () => window.removeEventListener('keydown', handleGlobalKeys, true)
+  }, [])
 
   // Custom Event Listeners to receive keyboard triggers from Monaco Editor
   useEffect(() => {
     const handleOpenSettings = (e) => setAeresSettingsOpen(e.detail || {})
     const handleOpenShortcuts = () => setKeybindingsOpen(true)
-    const handleOpenExtensions = () => setActiveSidebarTab('extensions')
     const handleOpenExplorer = () => setActiveSidebarTab('files')
-    const handleOpenPalette = () => setPaletteOpen(true)
-    const handleOpenQuickopen = () => setQuickOpenOpen(true)
     const handleOpenSnippets = () => setSnippetsOpen(true)
     const handleRateLimit = () => setRateLimitOpen(true)
-    const handleNewTerminal = async () => {
-      const e = window.electron
-      if (!e) return
-      try {
-        const defaultShell = e.platform === 'win32' ? 'powershell.exe' : undefined
-        let chosenShell = defaultShell
-        let name = 'powershell'
-        if (e.terminal?.getAvailableShells) {
-          const shells = await e.terminal.getAvailableShells()
-          if (shells && shells.length > 0) {
-            chosenShell = shells[0].path
-            name = shells[0].name
-          }
-        }
-        name = name || (chosenShell ? chosenShell.split(/[/\\]/).pop().replace('.exe', '') : 'terminal')
-        
-        // Resolve the directory of the currently active file/tab, fallback to rootPath
-        const store = useStore.getState()
-        const activeTab = store.tabs.find((t) => t.id === store.activeTabId)
-        let cwd = store.rootPath || undefined
-        if (activeTab && activeTab.path) {
-          const lastSlash = Math.max(activeTab.path.lastIndexOf('/'), activeTab.path.lastIndexOf('\\'))
-          if (lastSlash !== -1) {
-            cwd = activeTab.path.substring(0, lastSlash)
-          }
-        }
-
-        const { id } = await e.terminal.create({ cwd, shell: chosenShell })
-        useStore.getState().addTerminal({ id, name })
-      } catch (err) {
-        console.error('[App] Failed to create new terminal:', err)
-      }
-    }
     const handleNewProjectWizard = () => setNewProjectWizardOpen(true)
-    const handleScaffoldProject = async (e) => {
-      const command = e.detail?.command
-      if (!command) return
-
-      const electron = window.electron
-      if (!electron) return
-
-      try {
-        const defaultShell = electron.platform === 'win32' ? 'powershell.exe' : undefined
-        let chosenShell = defaultShell
-        let name = 'Scaffold'
-        if (electron.terminal?.getAvailableShells) {
-          const shells = await electron.terminal.getAvailableShells()
-          if (shells && shells.length > 0) {
-            chosenShell = shells[0].path
-          }
-        }
-        
-        const store = useStore.getState()
-        const cwd = store.rootPath || undefined
-
-        const { id } = await electron.terminal.create({ cwd, shell: chosenShell })
-        useStore.getState().addTerminal({ id, name })
-        
-        // Wait a small bit for terminal to be ready, then send command
-        setTimeout(() => {
-          electron.terminal.write(id, command + (electron.platform === 'win32' ? '\r\n' : '\n'))
-        }, 300)
-      } catch (err) {
-        console.error('[App] Failed to scaffold:', err)
-      }
-    }
 
     document.addEventListener('aeres:open-settings', handleOpenSettings)
     document.addEventListener('aeres:open-shortcuts', handleOpenShortcuts)
-    document.addEventListener('aeres:open-extensions', handleOpenExtensions)
     document.addEventListener('aeres:open-explorer', handleOpenExplorer)
-    document.addEventListener('aeres:open-palette', handleOpenPalette)
-    document.addEventListener('aeres:open-quickopen', handleOpenQuickopen)
     document.addEventListener('aeres:open-snippets', handleOpenSnippets)
     window.addEventListener('aeres:rate-limit-hit', handleRateLimit)
-    window.addEventListener('aeres:new-terminal', handleNewTerminal)
     document.addEventListener('aeres:open-new-project', handleNewProjectWizard)
-    document.addEventListener('aeres:scaffold-project', handleScaffoldProject)
 
     return () => {
       document.removeEventListener('aeres:open-settings', handleOpenSettings)
       document.removeEventListener('aeres:open-shortcuts', handleOpenShortcuts)
-      document.removeEventListener('aeres:open-extensions', handleOpenExtensions)
-      document.removeEventListener('aeres:open-explorer', handleOpenExplorer)
-      document.removeEventListener('aeres:open-palette', handleOpenPalette)
-      document.removeEventListener('aeres:open-quickopen', handleOpenQuickopen)
-      document.removeEventListener('aeres:open-snippets', handleOpenSnippets)
+        document.removeEventListener('aeres:open-explorer', handleOpenExplorer)
+          document.removeEventListener('aeres:open-snippets', handleOpenSnippets)
       window.removeEventListener('aeres:rate-limit-hit', handleRateLimit)
-      window.removeEventListener('aeres:new-terminal', handleNewTerminal)
-      document.removeEventListener('aeres:open-new-project', handleNewProjectWizard)
-      document.removeEventListener('aeres:scaffold-project', handleScaffoldProject)
-    }
-  }, [setActiveSidebarTab, setKeybindingsOpen, setPaletteOpen, setQuickOpenOpen])
+        document.removeEventListener('aeres:open-new-project', handleNewProjectWizard)
+      }
+  }, [setActiveSidebarTab, setKeybindingsOpen])
 
 
   useEffect(() => {
@@ -505,7 +426,7 @@ export default function App() {
       <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0f0f1a] text-center px-6 gap-4">
         <h2 className="text-xl font-bold text-white">Could not reach the Aeres AI backend</h2>
         <p className="text-sm text-pink-100/60 max-w-md">
-          The local AI engine did not respond yet. Please wait a moment and retry — API configuration is required before entering the IDE.
+          The local AI engine did not respond yet. Please wait a moment and retry.
         </p>
         <button
           type="button"
@@ -520,10 +441,7 @@ export default function App() {
   if (apiStatus === 'missing') {
     return (
       <div className="h-screen w-screen bg-[#0f0f1a]">
-        <OnboardingModal
-          backendUrl={backendUrl}
-          onComplete={() => setApiStatus('configured')}
-        />
+        <OnboardingModal onComplete={() => { localStorage.setItem('aeres-ai-chosen', '1'); setApiStatus('configured') }} />
       </div>
     )
   }
@@ -580,30 +498,19 @@ export default function App() {
                   }}
                   className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
                 >
-                  <span>Editor Settings</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettingsOpen(false)
-                    setAeresSettingsOpen({})
-                  }}
-                  className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
-                >
                   <span>Open Aeres User Settings</span>
-                  <span className="text-[9px] text-slate-500 font-mono">Ctrl+,</span>
+                  <span className="text-[11px] text-slate-500 font-mono">Ctrl+,</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => {
                     setSettingsOpen(false)
-                    setApiStatus('missing')
+                    setAeresSettingsOpen({ category: 'chat' })
                   }}
                   className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
                 >
-                  <span className="text-pink-400 font-medium">Configure API Keys ✨</span>
+                  <span className="text-pink-400 font-medium">AI Provider and Keys</span>
                 </button>
 
                 <div className="h-px bg-slate-800/80 my-1" />
@@ -617,7 +524,7 @@ export default function App() {
                   className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
                 >
                   <span>Extensions</span>
-                  <span className="text-[9px] text-slate-500 font-mono">Ctrl+Shift+X</span>
+                  <span className="text-[11px] text-slate-500 font-mono">Ctrl+Shift+X</span>
                 </button>
 
                 <button
@@ -629,7 +536,7 @@ export default function App() {
                   className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
                 >
                   <span>Open Keyboard Shortcuts</span>
-                  <span className="text-[9px] text-slate-500 font-mono">Ctrl+K Ctrl+S</span>
+                  <span className="text-[11px] text-slate-500 font-mono">Ctrl+K Ctrl+S</span>
                 </button>
 
                 <button
@@ -641,19 +548,6 @@ export default function App() {
                   className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
                 >
                   <span>Configure Snippets</span>
-                </button>
-
-                <div className="h-px bg-slate-800/80 my-1" />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettingsOpen(false)
-                    useStore.setState({ terminalPanelOpen: true })
-                  }}
-                  className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
-                >
-                  <span>Tasks</span>
                 </button>
 
                 <div className="h-px bg-slate-800/80 my-1" />
@@ -678,7 +572,7 @@ export default function App() {
                       className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
                     >
                       <span>Color Theme</span>
-                      <span className="text-[9px] text-slate-500 font-mono">Ctrl+K Ctrl+T</span>
+                      <span className="text-[11px] text-slate-500 font-mono">Ctrl+K Ctrl+T</span>
                     </button>
                     <button
                       type="button"
@@ -707,21 +601,9 @@ export default function App() {
 
                 <button
                   type="button"
-                  className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100 cursor-default"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-emerald-400"><path d="M20 6 9 17l-5-5"/></svg>
-                    <span>Settings Sync is On</span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => {
                     setSettingsOpen(false)
-                    const store = useStore.getState();
-                    store.appendOutputLog('info', "Aeres IDE is up to date!");
-                    store.setActiveSidebarTab('output');
+                    runCommand('updates')
                   }}
                   className="w-full text-left px-3 py-2 hover:bg-[#007acc] hover:text-white flex justify-between items-center transition-colors duration-100"
                 >
@@ -735,8 +617,8 @@ export default function App() {
         {/* 2. SIDEBAR */}
         {!zenMode && !['radar', 'perf', 'arch', 'sunburst', 'preview', 'api'].includes(activeSidebarTab) && (
           <div className="relative flex shrink-0 flex-col overflow-hidden border-r border-slate-800/50 bg-slate-950/40 backdrop-blur-md aeres-layout-sidebar" style={{ width: sidebarWidth }}>
-            <div className="flex h-9 shrink-0 items-center px-4 text-[10px] font-bold uppercase tracking-widest text-slate-500 border-b border-slate-800/30">
-              {ACTIVITY_ICONS.find(i => i.id === activeSidebarTab)?.label || 'Explorer'}
+            <div className="flex h-9 shrink-0 items-center px-4 text-[11px] font-bold uppercase tracking-widest text-slate-500 border-b border-slate-800/30">
+              {ACTIVITY_ICONS.find(i => i.id === activeSidebarTab)?.label || (activeSidebarTab === 'sessions' ? 'Focus Sessions' : 'Explorer')}
             </div>
             <div className="flex-1 overflow-y-auto">
               <ErrorBoundary label="Sidebar">
@@ -748,6 +630,7 @@ export default function App() {
                   {activeSidebarTab === 'extensions' && <ExtensionPanel />}
                   {activeSidebarTab === 'testing' && <TestingPanel />}
                   {activeSidebarTab === 'contract' && <ContractSnapshot />}
+                  {activeSidebarTab === 'sessions' && <FocusSessionManager />}
                 </Suspense>
               </ErrorBoundary>
             </div>
@@ -776,8 +659,10 @@ export default function App() {
                   activeRightTab === 'causemap' ? <CausalBlameMap /> : 
                   (() => {
                      const _at = useStore.getState().tabs.find(t => t.id === activeTabId)
+                     const withTabs = (view) => <div className="flex h-full flex-col"><EditorTabs /><div className="min-h-0 flex-1">{view}</div></div>
+                     if (_at?.compare) return withTabs(<CompareView tab={_at} />)
                      const _name = _at?.name?.toLowerCase() || ''
-                     if (['.db','.sqlite','.sqlite3','.s3db','.sl3'].some(ext => _name.endsWith(ext))) return <DatabaseViewer />
+                     if (['.db','.sqlite','.sqlite3','.s3db','.sl3'].some(ext => _name.endsWith(ext))) return withTabs(<DatabaseViewer />)
                      return <CodeCanvas />
                    })()}
               </Suspense>
@@ -804,7 +689,7 @@ export default function App() {
                   <button
                     key={tab}
                     onClick={() => setActiveRightTab(tab)}
-                    className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider transition-all duration-150 cursor-pointer ${
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider transition-all duration-150 cursor-pointer ${
                       activeRightTab === tab
                         ? 'bg-[#7C3AED] text-white border border-black shadow-[1.5px_1.5px_0px_#000000] scale-105'
                         : 'text-slate-400 hover:text-white hover:scale-102'
@@ -818,7 +703,7 @@ export default function App() {
               {activeRightTab === 'chat' && (
                 <button
                   onClick={clearChat}
-                  className="rounded-full border border-black bg-red-500/10 px-2 py-0.5 text-[9px] text-red-400 hover:bg-red-500 hover:text-black transition-all font-extrabold uppercase shadow-[1.5px_1.5px_0px_#000000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[0.5px_0.5px_0px_#000000] cursor-pointer"
+                  className="rounded-full border border-black bg-red-500/10 px-2 py-0.5 text-[11px] text-red-400 hover:bg-red-500 hover:text-black transition-all font-extrabold uppercase shadow-[1.5px_1.5px_0px_#000000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[0.5px_0.5px_0px_#000000] cursor-pointer"
                 >
                   Clear
                 </button>
@@ -854,15 +739,6 @@ export default function App() {
       {quickOpenOpen && <QuickOpen onClose={() => setQuickOpenOpen(false)} />}
       
       {/* Aeres IDE Settings Overlay Panels */}
-      {editorSettingsOpen && (
-        <>
-          {/* Transparent dismiss backdrop */}
-          <div className="fixed inset-0 z-40 bg-transparent" onClick={() => setEditorSettingsOpen(false)} />
-          <div className="absolute left-14 bottom-12 z-50 shadow-2xl animate-fade-in pointer-events-auto">
-            <EditorSettings />
-          </div>
-        </>
-      )}
       {aeresSettingsOpen && (
         <AeresSettingsModal 
           onClose={() => setAeresSettingsOpen(null)} 
@@ -870,6 +746,8 @@ export default function App() {
           initialTab={aeresSettingsOpen.tab}
         />
       )}
+      {keybindingsOpen && <KeybindingModal onClose={() => setKeybindingsOpen(false)} />}
+      <Toast />
       {snippetsOpen && <SnippetsModal onClose={() => setSnippetsOpen(false)} />}
       {rateLimitOpen && <RateLimitModal onClose={() => setRateLimitOpen(false)} />}
       {newProjectWizardOpen && <NewProjectWizard onClose={() => setNewProjectWizardOpen(false)} />}

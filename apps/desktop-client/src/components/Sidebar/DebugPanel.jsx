@@ -1,24 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useStore } from '../../store.js'
+import { openTerminal } from '../../utils/terminalActions.js'
 import { detectFileCommand, detectProjectCommand, detectTestCommand, detectDebugCommand, getTestFileName, getTestFrameworkName } from '../../utils/projectRunner.js'
 import { detectLanguage } from '../../utils/langDetect.js'
+import { debugCommand, evaluateExpression, onDebugOutput, startDebugging, stopDebugging } from '../../utils/dapClient.js'
 import { Bug, Lightbulb, Globe, FlaskConical, Play, Square, Loader, Terminal } from 'lucide-react'
-
-// Per-language debug adapter hints
-const DEBUG_HINTS = {
-  python:      { adapter: 'debugpy', install: 'pip install debugpy' },
-  go:          { adapter: 'delve',   install: 'go install github.com/go-delve/delve/cmd/dlv@latest' },
-  rust:        { adapter: 'lldb',    install: 'Install CodeLLDB extension' },
-  java:        { adapter: 'JDWP',   install: 'Requires JDK with debug support' },
-  kotlin:      { adapter: 'JDWP',   install: 'Requires JDK with debug support' },
-  csharp:      { adapter: '.NET',    install: 'dotnet-sdk includes debugger' },
-  cpp:         { adapter: 'lldb/gdb', install: 'Install lldb or gdb' },
-  c:           { adapter: 'lldb/gdb', install: 'Install lldb or gdb' },
-  ruby:        { adapter: 'ruby-debug-ide', install: 'gem install ruby-debug-ide debase' },
-  php:         { adapter: 'Xdebug', install: 'pecl install xdebug' },
-  swift:       { adapter: 'lldb',   install: 'Included with Xcode' },
-  dart:        { adapter: 'dart-debug', install: 'Included with Dart SDK' },
-}
 
 export default function DebugPanel() {
   const activeTabId = useStore((s) => s.activeTabId)
@@ -27,31 +13,13 @@ export default function DebugPanel() {
   const variables = useStore((s) => s.variables)
   const callStack = useStore((s) => s.callStack)
   const activeTab = tabs.find(t => t.id === activeTabId)
-  const [isRunning, setIsRunning] = useState(false)
-  const [isDebugging, setIsDebugging] = useState(false)
+  const debugState = useStore((s) => s.debugState)
+  const isDebugging = debugState !== 'idle'
   const [output, setOutput] = useState([])
-  const [activeAction, setActiveAction] = useState(null) // 'run' | 'debug' | 'test'
-  const [dapWs, setDapWs] = useState(null)
+  const [activeAction, setActiveAction] = useState(null) // 'run' | 'test'
   const outputRef = useRef(null)
 
-  useEffect(() => {
-    if (!window.electron) return
-    const offOutput = window.electron.debug.onOutput((data) => {
-      const text = typeof data === 'string' ? data : data.content || JSON.stringify(data)
-      const type = data.category === 'stderr' ? 'stderr' : 'stdout'
-      setOutput(v => [...v, { type, text }].slice(-500))
-    })
-    const offTerm = window.electron.debug.onTerminated(() => {
-      setIsRunning(false)
-      setIsDebugging(false)
-      setActiveAction(null)
-      setOutput(v => [...v, { type: 'system', text: '--- SESSION TERMINATED ---' }])
-    })
-    return () => {
-      offOutput()
-      offTerm()
-    }
-  }, [])
+  useEffect(() => onDebugOutput((line) => setOutput((v) => [...v, line].slice(-500))), [])
 
   useEffect(() => {
     if (outputRef.current) {
@@ -61,67 +29,17 @@ export default function DebugPanel() {
 
   // Clear output when file changes
   useEffect(() => {
-    setOutput([])
-    setIsRunning(false)
-    setIsDebugging(false)
+    // The debugger opens other files while stepping: keep its output
+    if (useStore.getState().debugState === 'idle') setOutput([])
     setActiveAction(null)
   }, [activeTab?.path])
 
   // Debug launch
 
-  async function handleLaunch() {
+  function handleLaunch() {
     if (!activeTab) return
-    setOutput([{ type: 'system', text: <span className="flex items-center gap-1.5"><Bug size={10} /> LAUNCHING DEBUG: {activeTab.name}...</span> }])
-    setIsDebugging(true)
-    setActiveAction('debug')
-    
-    try {
-      const backendUrl = useStore.getState().backendUrl || 'http://127.0.0.1:8008'
-      const wsUrl = backendUrl.replace('http://', 'ws://').replace('https://', 'wss://')
-      const ws = new WebSocket(`${wsUrl}/api/debug/dap/ws`)
-      setDapWs(ws)
-      
-      ws.onopen = () => {
-        ws.send(JSON.stringify({command: "launch", file_path: activeTab.path}))
-        setOutput(v => [...v, { type: 'system', text: `Connected to DAP Server.` }])
-      }
-      
-      ws.onmessage = (e) => {
-        try {
-          const msg = JSON.parse(e.data)
-          if (msg.type === "event" && msg.event === "output" && msg.body) {
-             setOutput(v => [...v, { type: msg.body.category || 'stdout', text: msg.body.output }])
-          } else if (msg.type === "event" && msg.event === "dap_connected") {
-             ws.send(JSON.stringify({
-               seq: 1, type: "request", command: "initialize",
-               arguments: { adapterID: "aeres", pathFormat: "path", linesStartAt1: true, columnsStartAt1: true }
-             }))
-          } else if (msg.type === "response" && msg.command === "initialize") {
-             ws.send(JSON.stringify({
-               seq: 2, type: "request", command: "launch",
-               arguments: { program: activeTab.path, request: "launch", type: "python" }
-             }))
-          } else if (msg.type === "event" && msg.event === "initialized") {
-             ws.send(JSON.stringify({ seq: 3, type: "request", command: "configurationDone" }))
-          } else if (msg.type === "event" && msg.event === "terminated") {
-             handleStop()
-          } else if (msg.type === "event" && msg.event === "stopped") {
-             setOutput(v => [...v, { type: 'system', text: `Debugger Paused on Breakpoint.` }])
-          }
-        } catch(err) {}
-      }
-      
-      ws.onclose = () => {
-         handleStop()
-      }
-      
-      useStore.getState().setDebugState('running')
-      
-    } catch (err) {
-      setOutput(v => [...v, { type: 'stderr', text: `ERROR: ${err.message}` }])
-      setIsDebugging(false)
-      setActiveAction(null)
-    }
+    setOutput([{ type: 'system', text: `Debugging ${activeTab.name}...` }])
+    startDebugging(activeTab)
   }
 
   // Run in Terminal
@@ -182,39 +100,8 @@ export default function DebugPanel() {
   }
 
   async function _runCommandInTerminal(cmd, tab) {
-    const store = useStore.getState()
-    const termName = activeAction === 'test' ? 'Test Runner' : 'Runner'
-    let termId = store.terminals.find(t => t.name === termName)?.id
-    if (!termId) {
-      const dir = tab.path.includes('\\')
-        ? tab.path.substring(0, tab.path.lastIndexOf('\\'))
-        : tab.path.substring(0, tab.path.lastIndexOf('/'))
-      const { id } = await window.electron.terminal.create({ cwd: dir || rootPath })
-      store.addTerminal({ id, name: termName })
-      termId = id
-    }
-    store.setActiveTerminalId(termId)
-    store.setTerminalPanelOpen(true)
-    // Small delay to let terminal initialize
-    setTimeout(() => {
-      window.electron.terminal.write(termId, cmd + '\r')
-    }, 250)
-  }
-
-  async function handleStop() {
-    const store = useStore.getState()
-    if (dapWs) {
-      dapWs.close()
-      setDapWs(null)
-    }
-    if (store.activeTerminalId && activeAction !== 'debug') {
-      window.electron?.terminal?.write(store.activeTerminalId, '\x03')
-    }
-    store.setDebugState('idle')
-    store.setDebugSession(null)
-    setIsRunning(false)
-    setIsDebugging(false)
-    setActiveAction(null)
+    const slash = Math.max(tab.path.lastIndexOf('/'), tab.path.lastIndexOf('\\'))
+    await openTerminal({ name: activeAction === 'test' ? 'Test Runner' : 'Runner', reuse: true, cwd: tab.path.slice(0, slash), command: cmd })
   }
 
   if (!activeTab) return (
@@ -223,8 +110,8 @@ export default function DebugPanel() {
 
   const lang = activeTab.language || detectLanguage(activeTab.name) || 'unknown'
   const testFramework = getTestFrameworkName(lang)
-  const debugHint = DEBUG_HINTS[lang]
-  const isActive = activeAction !== null
+  const canDebug = lang === 'python'
+  const isActive = activeAction !== null || isDebugging
 
   return (
     <div className="flex flex-col h-full bg-aeres-bg">
@@ -233,8 +120,8 @@ export default function DebugPanel() {
         <div className="flex justify-between items-center mb-2">
           <h3 className="text-xs font-bold text-white uppercase tracking-wider">Run & Debug</h3>
           <div className="flex gap-1">
-            <span className="text-[9px] font-mono bg-aeres-violet/20 text-aeres-violet border border-aeres-violet/30 px-1.5 py-0.5 rounded">{lang}</span>
-            <span className="text-[9px] font-mono bg-aeres-surface text-aeres-muted border border-aeres-border px-1.5 py-0.5 rounded">{testFramework}</span>
+            <span className="text-[11px] font-mono bg-aeres-violet/20 text-aeres-violet border border-aeres-violet/30 px-1.5 py-0.5 rounded">{lang}</span>
+            <span className="text-[11px] font-mono bg-aeres-surface text-aeres-muted border border-aeres-border px-1.5 py-0.5 rounded">{testFramework}</span>
           </div>
         </div>
 
@@ -245,7 +132,7 @@ export default function DebugPanel() {
             onClick={handleRunInTerminal}
             disabled={isActive}
             title={`Run ${activeTab.name} in terminal`}
-            className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-bold bg-emerald-900/30 hover:bg-emerald-700 text-emerald-400 hover:text-white border border-emerald-800/40 transition-colors rounded disabled:opacity-40"
+            className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[11px] font-bold bg-emerald-900/30 hover:bg-emerald-700 text-emerald-400 hover:text-white border border-emerald-800/40 transition-colors rounded disabled:opacity-40"
           >
             {activeAction === 'run' ? (
               <><Loader size={10} className="animate-spin" /> Running...</>
@@ -256,10 +143,10 @@ export default function DebugPanel() {
 
           {/* Debug */}
           <button
-            onClick={isDebugging ? handleStop : handleLaunch}
-            disabled={isActive && activeAction !== 'debug'}
-            title={isDebugging ? 'Stop debug session' : `Debug ${activeTab.name}`}
-            className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-bold border transition-colors rounded disabled:opacity-40 ${
+            onClick={isDebugging ? stopDebugging : handleLaunch}
+            disabled={!isDebugging && (!canDebug || activeAction !== null)}
+            title={isDebugging ? 'Stop debug session' : canDebug ? `Debug ${activeTab.name}` : 'Debugging works for Python files only'}
+            className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[11px] font-bold border transition-colors rounded disabled:opacity-40 ${
               isDebugging
                 ? 'bg-red-900/40 hover:bg-red-700 text-red-400 hover:text-white border-red-800/40'
                 : 'bg-aeres-violet/20 hover:bg-aeres-violet text-aeres-violet hover:text-white border-aeres-violet/30'
@@ -267,9 +154,7 @@ export default function DebugPanel() {
           >
             {isDebugging
               ? <><Square size={10} /> Stop</>
-              : activeAction === 'debug'
-                ? <><Loader size={10} className="animate-spin" /> Launching...</>
-                : <><Bug size={10} /> Debug</>
+              : <><Bug size={10} /> Debug</>
             }
           </button>
 
@@ -278,7 +163,7 @@ export default function DebugPanel() {
             onClick={handleRunTests}
             disabled={isActive}
             title={`Run tests using ${testFramework}`}
-            className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[10px] font-bold bg-amber-900/30 hover:bg-amber-700 text-amber-400 hover:text-white border border-amber-800/40 transition-colors rounded disabled:opacity-40"
+            className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[11px] font-bold bg-amber-900/30 hover:bg-amber-700 text-amber-400 hover:text-white border border-amber-800/40 transition-colors rounded disabled:opacity-40"
           >
             {activeAction === 'test' ? (
               <><Loader size={10} className="animate-spin" /> Testing...</>
@@ -289,10 +174,26 @@ export default function DebugPanel() {
         </div>
       </div>
 
+      {isDebugging && (
+        <div className="flex gap-1 px-3 py-1.5 border-b border-aeres-border">
+          {[['continue', 'Continue'], ['next', 'Step Over'], ['stepIn', 'Step Into'], ['stepOut', 'Step Out']].map(([command, label]) => (
+            <button
+              key={command}
+              type="button"
+              disabled={debugState !== 'paused'}
+              onClick={() => debugCommand(command)}
+              className="flex-1 py-1 text-[11px] font-bold rounded border border-aeres-border text-aeres-text hover:bg-aeres-violet/20 disabled:opacity-40"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Output area */}
       <div
         ref={outputRef}
-        className="flex-1 overflow-y-auto p-3 font-mono text-[11px] leading-relaxed selection:bg-aeres-violet/40 no-scrollbar relative min-h-[120px]"
+        className="flex-1 overflow-y-auto p-3 font-mono text-[12px] leading-relaxed selection:bg-aeres-violet/40 no-scrollbar relative min-h-[120px]"
       >
         {output.map((line, i) => (
           <div key={i} className={
@@ -309,7 +210,7 @@ export default function DebugPanel() {
             <div className="flex justify-center mb-3">
               <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" className="text-aeres-violet/50"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
             </div>
-            <div className="text-[10px] uppercase tracking-widest">Ready</div>
+            <div className="text-[11px] uppercase tracking-widest">Ready</div>
           </div>
         )}
 
@@ -319,7 +220,7 @@ export default function DebugPanel() {
             <input
               type="text"
               placeholder="> Evaluate expression..."
-              className="w-full bg-transparent border-none outline-none text-[10px] text-aeres-violet placeholder:text-aeres-muted"
+              className="w-full bg-transparent border-none outline-none text-[11px] text-aeres-violet placeholder:text-aeres-muted"
               onKeyDown={async (e) => {
                 if (e.key === 'Enter') {
                   const cmd = e.target.value.trim()
@@ -327,16 +228,8 @@ export default function DebugPanel() {
                   setOutput(v => [...v, { type: 'system', text: `> ${cmd}` }])
                   e.target.value = ''
                   try {
-                    const store = useStore.getState()
-                    if (store.debugSession) {
-                      const result = await window.electron.debug.evaluate(store.debugSession, cmd, null)
-                      if (result?.result) {
-                        setOutput(v => [...v, { type: 'stdout', text: result.result }])
-                      }
-                    } else if (store.activeTerminalId) {
-                      // Fallback: send input directly to the running terminal debugger (like node inspect or pdb)
-                      window.electron.terminal.write(store.activeTerminalId, cmd + '\r')
-                    }
+                    const result = await evaluateExpression(cmd)
+                    setOutput(v => [...v, { type: 'stdout', text: result }])
                   } catch (err) {
                     setOutput(v => [...v, { type: 'stderr', text: `Error: ${err.message}` }])
                   }
@@ -350,28 +243,28 @@ export default function DebugPanel() {
       {/* Variables & Call Stack */}
       <div className="p-3 bg-aeres-surface/20 border-t border-aeres-border space-y-3">
         {/* Debug adapter hint */}
-        {debugHint && !isDebugging && (
-          <div className="flex items-center gap-1.5 text-[9px] text-aeres-muted/60 italic bg-aeres-surface/30 rounded px-2 py-1.5 border border-aeres-border/50">
-            <Lightbulb size={10} /> Debug adapter: <span className="text-aeres-violet font-mono">{debugHint.adapter}</span> — {debugHint.install}
+        {!isDebugging && (
+          <div className="flex items-center gap-1.5 text-[11px] text-aeres-muted/60 italic bg-aeres-surface/30 rounded px-2 py-1.5 border border-aeres-border/50">
+            <Lightbulb size={10} /> {canDebug ? 'Click left of a line number to add a breakpoint. Needs debugpy: pip install debugpy' : 'Debugging works for Python files. Use Run for this file.'}
           </div>
         )}
 
         {/* Variables Section */}
         <div>
           <div className="flex justify-between items-center mb-1.5">
-            <span className="text-[10px] uppercase text-aeres-muted font-bold tracking-tight">Variables</span>
-            <span className="text-[9px] text-aeres-muted/50">{variables.locals.length} locals</span>
+            <span className="text-[11px] uppercase text-aeres-muted font-bold tracking-tight">Variables</span>
+            <span className="text-[11px] text-aeres-muted/50">{variables.locals.length} locals</span>
           </div>
           <div className="max-h-36 overflow-y-auto bg-aeres-bg/60 rounded border border-aeres-border p-2 space-y-1 no-scrollbar">
             {variables.locals.length > 0 ? (
               variables.locals.map((v, i) => (
-                <div key={i} className="flex justify-between text-[10px] font-mono border-b border-white/5 pb-1">
+                <div key={i} className="flex justify-between text-[11px] font-mono border-b border-white/5 pb-1">
                   <span className="text-aeres-violet">{v.name}</span>
                   <span className="text-aeres-text truncate ml-2 max-w-[140px]" title={v.value}>{v.value}</span>
                 </div>
               ))
             ) : (
-              <div className="text-[9px] text-aeres-muted text-center py-2 italic">No variables — start a debug session.</div>
+              <div className="text-[11px] text-aeres-muted text-center py-2 italic">No variables — start a debug session.</div>
             )}
           </div>
         </div>
@@ -379,19 +272,19 @@ export default function DebugPanel() {
         {/* Call Stack Section */}
         <div>
           <div className="flex justify-between items-center mb-1.5">
-            <span className="text-[10px] uppercase text-aeres-muted font-bold tracking-tight">Call Stack</span>
-            <span className="text-[9px] text-aeres-muted/50">{callStack.length} frames</span>
+            <span className="text-[11px] uppercase text-aeres-muted font-bold tracking-tight">Call Stack</span>
+            <span className="text-[11px] text-aeres-muted/50">{callStack.length} frames</span>
           </div>
           <div className="max-h-28 overflow-y-auto bg-aeres-bg/60 rounded border border-aeres-border p-1 space-y-1 no-scrollbar">
             {callStack.length > 0 ? (
               callStack.map((f, i) => (
-                <div key={i} className={`p-1.5 rounded text-[10px] cursor-pointer transition ${i === 0 ? 'bg-aeres-violet/20 text-white' : 'hover:bg-white/5 text-aeres-muted'}`}>
+                <div key={i} className={`p-1.5 rounded text-[11px] cursor-pointer transition ${i === 0 ? 'bg-aeres-violet/20 text-white' : 'hover:bg-white/5 text-aeres-muted'}`}>
                   <div className="font-bold truncate">{f.name}</div>
-                  <div className="text-[8px] opacity-60 truncate">{f.file}:{f.line}</div>
+                  <div className="text-[10px] opacity-60 truncate">{f.file}:{f.line}</div>
                 </div>
               ))
             ) : (
-              <div className="text-[9px] text-aeres-muted text-center py-2 italic">Stack trace unavailable.</div>
+              <div className="text-[11px] text-aeres-muted text-center py-2 italic">Stack trace unavailable.</div>
             )}
           </div>
         </div>

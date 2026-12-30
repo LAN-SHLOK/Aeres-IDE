@@ -13,19 +13,19 @@ const OS_SCRIPTS = {
   macos: {
     name: 'macOS',
     command: 'git clone https://github.com/LAN-SHLOK/Aeres-IDE.git && cd Aeres-IDE',
-    daemon: 'npm install && npm run tauri dev',
+    daemon: 'npm install && npm run dev:all',
     shell: 'bash'
   },
   windows: {
     name: 'Windows',
     command: 'git clone https://github.com/LAN-SHLOK/Aeres-IDE.git && cd Aeres-IDE',
-    daemon: 'npm install && npm run tauri dev',
+    daemon: 'npm install && npm run dev:all',
     shell: 'powershell'
   },
   linux: {
     name: 'Linux',
     command: 'git clone https://github.com/LAN-SHLOK/Aeres-IDE.git && cd Aeres-IDE',
-    daemon: 'npm install && npm run tauri dev',
+    daemon: 'npm install && npm run dev:all',
     shell: 'bash'
   }
 }
@@ -68,7 +68,7 @@ export default function LandingPage() {
   const [searchParams] = useSearchParams()
   const { isSignedIn, isLoaded } = useUser()
   const downloadRedirected = useRef(false)
-  const [activeOs, setActiveOs] = useState('macos')
+  const [activeOs, setActiveOs] = useState('windows')
   const [copied, setCopied] = useState(false)
 
   // Scrollytelling Step tracking state
@@ -145,7 +145,7 @@ export default function LandingPage() {
           </h1>
 
           <p className="text-white/75 text-base max-w-[620px] mx-auto leading-relaxed font-sans font-semibold mt-6 mb-10">
-            Aeres is a high-performance offline development environment featuring self-correcting multi-agent loops and AST-level mutation sweeper diagnostics. Optimized to keep coder eyes fresh and workspaces safe.
+            Aeres is a desktop code editor with an AI agent, Git, a debugger and project health tools built in. Your files stay on your PC, and AI features use your own key at the AI service you choose.
           </p>
 
           <div className="flex flex-col sm:flex-row justify-center gap-4">
@@ -232,7 +232,7 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
 
           <div className="bg-[#1b1c2b] px-6 py-4 border-t-[3px] border-[#ff8ba7] flex items-center justify-between gap-4 font-display">
             <span className="text-[10px] font-mono font-black text-white/50">
-              Aeres Core Engine v1.0.4
+              Aeres IDE
             </span>
             <button
               onClick={() => copyScript(OS_SCRIPTS[activeOs].command)}
@@ -259,7 +259,7 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
         
         <div className="mb-20 flex flex-col md:flex-row justify-between items-end gap-10 border-b-4 border-black pb-12">
           <div>
-            <div className="mb-4 font-mono text-[10px] font-black uppercase tracking-[0.5em] text-[#ff8ba7]">Interactive Diagnostics Showcase // v1.0.4</div>
+            <div className="mb-4 font-mono text-[10px] font-black uppercase tracking-[0.5em] text-[#ff8ba7]">Interactive Diagnostics Showcase</div>
             <h2 className="font-display text-[clamp(2.5rem,7vw,4.5rem)] font-black tracking-tight leading-[0.85] text-white">
               Core <br/><span className="text-[#ff8ba7] italic font-bold">Diagnostics.</span>
             </h2>
@@ -282,11 +282,11 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
             >
               <div className="flex items-center gap-3 mb-4 font-mono text-[10px] font-black text-[#ff8ba7]">
                 <span className="px-3 py-1 bg-[#ff8ba7] text-black border border-white/10 rounded-full">STAGE 01</span>
-                <span>AI SELF-HEALING</span>
+                <span>AI FIXES</span>
               </div>
               <h3 className="text-2xl font-black text-white mb-3">Project Health Agent</h3>
               <p className="text-white/60 text-xs font-semibold leading-relaxed font-sans">
-                Aeres constantly monitors your workspace health. When an anomaly is detected, our integrated Groq LLM agent can automatically trace the issue and apply self-healing patches directly to your local files.
+                Run a health scan on your project. When it finds an issue, the AI agent can suggest a fix and apply it once you approve.
               </p>
             </div>
 
@@ -344,7 +344,7 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
                 {/* Visualizer 0: Project Health AI */}
                 {scrollyStep === 0 && (
                   <div className="flex-1 flex flex-col justify-between animate-in fade-in duration-300">
-                    <span className="text-[10px] font-black text-[#ff8ba7] block mb-4 uppercase">Groq AI Self-Healing Loop</span>
+                    <span className="text-[10px] font-black text-[#ff8ba7] block mb-4 uppercase">AI Fix Loop</span>
                     
                     <div className="w-full h-56 border border-white/10 rounded-3xl bg-[#09090e] p-5 font-mono text-[10px] text-white/80 overflow-y-auto leading-relaxed relative">
                       <div className="flex items-center gap-2 mb-2 pb-2 border-b-2 border-white/10 text-white/50">
@@ -357,7 +357,7 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
                       </div>
                       <div className="flex gap-2 text-white/30 italic">
                         <span className="text-white/50">3</span>
-                        <span className="pl-4">// Requesting AST edit from local Groq Python Sidecar</span>
+                        <span className="pl-4">// Asking the AI service for an edit</span>
                       </div>
                       <div className="flex gap-2">
                         <span className="text-white/50">4</span>
@@ -391,7 +391,7 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
                     </div>
 
                     <span className="text-[9px] font-bold text-white/50 block mt-4 font-sans leading-relaxed">
-                      Our Python sidecar streams secure JSON-RPC requests to Groq models, utilizing regex to isolate JSON actions for precise local file replacement.
+                      Our Python sidecar sends requests to the AI model you chose, utilizing regex to isolate JSON actions for precise local file replacement.
                     </span>
                   </div>
                 )}
@@ -486,7 +486,7 @@ $ ${OS_SCRIPTS[activeOs].daemon}`}
             Workspace Operations Flow
           </h2>
           <p className="max-w-[580px] mx-auto text-white/60 text-xs font-semibold leading-relaxed mt-4 font-sans">
-            Aeres operates through an asynchronous communication bridge linking Electron browser frame environments, WebSockets, and low-overhead FastAPI Python agents provisioned locally.
+            Aeres operates through an asynchronous communication bridge between the Tauri desktop window and a local Python backend, using HTTP and WebSockets.
           </p>
         </div>
 
@@ -566,7 +566,7 @@ graph TD
         Gopls["gopls (Go)"]
         Clangd["clangd (C/C++)"]
         RustAnalyzer["rust-analyzer (Rust)"]
-        Jedi["jedi-language-server (Python)"]
+        Jedi["Jedi (Python)"]
         Ripgrep["ripgrep (Search)"]
     end
 
@@ -599,7 +599,7 @@ graph TD
           </div>
 
           <div className="mt-10 border-t-3 border-black/10 pt-8 text-center font-sans text-white/50 text-[10px] font-bold leading-relaxed max-w-[620px] mx-auto">
-            This offline-first model prevents data from being transmitted to third-party endpoints, ensuring your intellectual property remains private.
+            Editing, search, Git and debugging run on your PC. AI features send the related code to the AI service you choose, using your own key.
           </div>
         </div>
       </section>
@@ -624,7 +624,7 @@ graph TD
             </div>
             <h3 className="font-display text-3xl md:text-4xl font-black text-white mb-4 group-hover:text-[#ff8ba7] transition-colors relative z-10">Project Health AI</h3>
             <p className="text-white/60 text-sm md:text-base font-semibold leading-relaxed font-sans max-w-md relative z-10">
-              Continuous monitoring and self-healing. When syntax exceptions or logical anomalies occur, our integrated Groq LLM agent traces the traceback stack and applies patches directly into your local sandbox until the build passes.
+              Continuous monitoring and self-healing. When syntax exceptions or logical anomalies occur, the AI agent traces the traceback stack and applies patches directly into your local sandbox until the build passes.
             </p>
             {/* Decorative Ambient Bubble */}
             <div className="absolute -bottom-16 -right-16 w-80 h-80 bg-[#ff8ba7] rounded-full blur-[100px] opacity-30 group-hover:opacity-60 transition-opacity duration-700 pointer-events-none" />
@@ -752,9 +752,9 @@ graph TD
                VP
              </div>
              <h3 className="text-2xl font-black text-white mb-2 relative z-10 group-hover:text-[#c084fc] transition-colors">Vinit Panchal</h3>
-             <div className="text-[10px] font-mono font-black text-[#c084fc] uppercase tracking-wider mb-6 relative z-10">ELECTRON & SYSTEMS INTEGRATION</div>
+             <div className="text-[10px] font-mono font-black text-[#c084fc] uppercase tracking-wider mb-6 relative z-10">DESKTOP & SYSTEMS INTEGRATION</div>
              <p className="text-white/60 text-[11px] font-sans font-semibold leading-relaxed relative z-10">
-               Integrated Electron application wrappers, OS-level deep-link protocol handlers (`aeres://`), and zero-overhead pseudoterminal daemons.
+               Integrated the desktop application shell, OS-level deep-link protocol handlers (`aeres://`), and zero-overhead pseudoterminal daemons.
              </p>
              {/* Decorative Ambient Bubble */}
              <div className="absolute -bottom-20 -right-20 w-80 h-80 bg-[#c084fc] rounded-full blur-[100px] opacity-10 group-hover:opacity-30 transition-opacity duration-700 pointer-events-none" />
@@ -773,7 +773,7 @@ graph TD
             RAG Codebase Chat Engine
           </h2>
           <p className="max-w-[580px] mx-auto text-white/60 text-xs font-semibold leading-relaxed mt-4 font-sans">
-            Aeres uses a robust vector database and Groq LLMs. Ask questions about your entire codebase and get instant, context-aware answers with precise file references routed through our local Python sidecar.
+            Aeres uses a robust vector database and the AI model you choose. Ask questions about your entire codebase and get instant, context-aware answers with precise file references routed through our local Python sidecar.
           </p>
         </div>
 
@@ -785,7 +785,7 @@ graph TD
                 <div className="w-3 h-3 rounded-full bg-[#ff8ba7] border-2 border-black"></div>
                 <div className="w-3 h-3 rounded-full bg-[#fef08a] border-2 border-black"></div>
                 <div className="w-3 h-3 rounded-full bg-[#2dd4bf] border-2 border-black"></div>
-                <span className="ml-3 text-[10px] font-mono text-white/50 font-black tracking-widest uppercase">Groq Chat Agent</span>
+                <span className="ml-3 text-[10px] font-mono text-white/50 font-black tracking-widest uppercase">AI Chat Agent</span>
               </div>
             </div>
             
@@ -804,7 +804,7 @@ graph TD
                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                 </div>
                 <div className="bg-[#1b1c2b] border-[2px] border-[#2dd4bf]/40 rounded-2xl rounded-tl-none px-5 py-4 text-sm text-white/90 flex flex-col gap-3 w-full">
-                  <p>Authentication is primarily handled via Clerk in your frontend and verified in the FastAPI sidecar. Here are the core files:</p>
+                  <p>Users sign in through the login page, and the server checks each request. Here are the core files:</p>
                   
                   {/* File Ref 1 */}
                   <div className="bg-[#09090e] border-[2px] border-white/10 rounded-lg p-3 flex items-center gap-3 cursor-pointer hover:border-[#2dd4bf] transition-colors">
@@ -867,9 +867,9 @@ graph TD
               </thead>
               <tbody className="divide-y divide-black/10 font-sans font-semibold text-white/85">
                 <tr className="hover:bg-white/2 transition">
-                  <td className="p-4 border-r border-black/10 font-mono text-white text-left">Project Health Self-Healing</td>
+                  <td className="p-4 border-r border-black/10 font-mono text-white text-left">Project Health Fixes</td>
                   <td className="p-4 border-r border-black/10 text-center text-emerald-400 font-extrabold bg-emerald-500/5">
-                    Autonomous syntax repair via Groq LLM & pty tracebacks
+                    AI fixes, applied after you approve
                   </td>
                   <td className="p-4 text-center text-white/50">
                     Manual traceback pasting & query attempts
@@ -896,10 +896,10 @@ graph TD
                 <tr className="hover:bg-white/2 transition">
                   <td className="p-4 border-r border-black/10 font-mono text-white text-left">Execution & Privacy</td>
                   <td className="p-4 border-r border-black/10 text-center text-emerald-400 font-extrabold bg-emerald-500/5">
-                    100% offline-first logic via local FastAPI sidecar
+                    Local backend; AI requests go to the service you choose, with your own key
                   </td>
                   <td className="p-4 text-center text-white/50">
-                    Proprietary code sent to third-party endpoints
+                    Code sent to the provider's servers
                   </td>
                 </tr>
               </tbody>
@@ -925,8 +925,8 @@ graph TD
         <div className="space-y-4">
           {[
             {
-              q: "How does Aeres ensure zero data leakage for my proprietary source code?",
-              a: "Aeres runs entirely local-first. All AST evaluations, local LSP parsing, syntax traversals, and workspace indexing occur locally within the local sidecar FastAPI binary context. LLM reasoning can be routed completely offline to local Ollama executors (like llama3 or qwen2.5-coder), meaning no code snippets or variables are ever sent to third-party endpoints.",
+              q: "Does my source code leave my computer?",
+              a: "Only when you use AI features. Editing, search, Git, debugging and the project index stay on your PC. When you use chat, the agent, Modernize or an AI fix, your question and the related code are sent to the AI service you chose, with your own API key. If you use Ollama, the AI runs on your PC and nothing is sent.",
               icon: (
                 <svg className="w-5 h-5 text-[#ff8ba7] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.57-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
@@ -934,8 +934,8 @@ graph TD
               )
             },
             {
-              q: "What is the self-healing pseudoterminal daemon, and how does it repair errors?",
-              a: "When you run or compile code, the Aeres background pseudoterminal sidecar grabs active compiler logs (stdout/stderr tracebacks). If a build failure occurs, the terminal hooks route the stack trace to the autonomous agent. The agent uses LibCST to surgically repair syntax errors and verifies the patch against sandbox buffers until the build is green.",
+              q: "Can Aeres fix errors for me?",
+              a: "Yes, with your approval. Ask the agent, or use Fix on a health scan result. The agent proposes an edit, and nothing is written until you accept it. Check the result, because AI can be wrong.",
               icon: (
                 <svg className="w-5 h-5 text-[#2dd4bf] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 6.75L22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3l-4.5 16.5" />

@@ -7,6 +7,7 @@ export default function SearchPanel() {
   const openTab = useStore((s) => s.openTab)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
+  const [message, setMessage] = useState('')
   const [searching, setSearching] = useState(false)
   const [caseSensitive, setCaseSensitive] = useState(false)
   const [useRegex, setUseRegex] = useState(false)
@@ -24,6 +25,7 @@ export default function SearchPanel() {
         useRegex 
       })
       setResults(data.results || [])
+      setMessage(data.error ? `Search failed: ${data.error}` : data.truncated ? 'Only the first 5000 results are shown. Use a longer search text.' : '')
     } catch (err) {
       console.error('[SearchPanel] error:', err)
       setResults([])
@@ -61,7 +63,7 @@ export default function SearchPanel() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-8 shrink-0 items-center border-b border-aeres-border px-3">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-aeres-muted">Search</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-aeres-muted">Search</span>
       </div>
       <div className="p-2">
         <div className="flex gap-1">
@@ -76,7 +78,7 @@ export default function SearchPanel() {
           <button
             type="button"
             onClick={() => setCaseSensitive(!caseSensitive)}
-            className={`rounded px-1.5 py-1 text-[10px] font-mono transition ${caseSensitive ? 'bg-aeres-violet/20 text-aeres-violet' : 'text-aeres-muted hover:text-aeres-text'}`}
+            className={`rounded px-1.5 py-1 text-[11px] font-mono transition ${caseSensitive ? 'bg-aeres-violet/20 text-aeres-violet' : 'text-aeres-muted hover:text-aeres-text'}`}
             title="Match Case"
           >
             Aa
@@ -84,7 +86,7 @@ export default function SearchPanel() {
           <button
             type="button"
             onClick={() => setUseRegex(!useRegex)}
-            className={`rounded px-1.5 py-1 text-[10px] font-mono transition ${useRegex ? 'bg-aeres-violet/20 text-aeres-violet' : 'text-aeres-muted hover:text-aeres-text'}`}
+            className={`rounded px-1.5 py-1 text-[11px] font-mono transition ${useRegex ? 'bg-aeres-violet/20 text-aeres-violet' : 'text-aeres-muted hover:text-aeres-text'}`}
             title="Use Regular Expression"
           >
             .*
@@ -103,16 +105,17 @@ export default function SearchPanel() {
             ))}
           </div>
         )}
-        {!searching && results.length === 0 && query && (
+        {!searching && results.length === 0 && query && !message && (
           <div className="px-3 py-2 text-xs text-aeres-muted">No results</div>
         )}
+        {message && <div className="px-3 py-2 text-xs text-amber-400">{message}</div>}
         {results.map((r, i) => (
           <div
             key={i}
             onClick={() => handleResultClick(r)}
             className="cursor-pointer border-b border-aeres-border/50 px-3 py-1.5 transition hover:bg-white/5"
           >
-            <div className="truncate text-[10px] text-aeres-muted">
+            <div className="truncate text-[11px] text-aeres-muted">
               {r.file.split(/[/\\]/).slice(-2).join('/')}:{r.line}
             </div>
             <div className="truncate text-xs text-aeres-text">{r.text}</div>

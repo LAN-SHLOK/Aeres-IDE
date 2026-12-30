@@ -18,14 +18,14 @@ def git(args: List[str], cwd: str) -> str:
             git_exe = "git"
             
         use_shell = sys.platform == 'win32' and git_exe == "git"
-        result = subprocess.run([git_exe] + args, cwd=cwd, capture_output=True, text=True, check=False, shell=use_shell)
+        result = subprocess.run([git_exe] + args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, shell=use_shell)
         return result.stdout.strip()
     except Exception as e:
         print(f"[CausalTracer] Git error: {e}")
         return ""
 
-def get_function_commits(repo_path: str, file_path: str, function_name: str, limit: int = 30) -> List[Dict]:
-    """Get all commits that touched a specific function in a file."""
+def get_function_commits(repo_path: str, file_path: str, function_name: str, limit: int = 30) -> tuple[List[Dict], bool]:
+    """Commits that changed the function, and whether they are about the whole file instead."""
     # Use git log -L to trace function changes. 
     # Note: :func:file syntax can be tricky on Windows with backslashes.
     # Convert to forward slashes for git.
@@ -34,7 +34,8 @@ def get_function_commits(repo_path: str, file_path: str, function_name: str, lim
     args = ["log", f"-L:{function_name}:{git_file_path}", f'--format=%H|||%an|||%ae|||%at|||%s', f"-{limit}"]
     raw = git(args, repo_path)
     
-    if not raw:
+    whole_file = not raw
+    if whole_file:
         # Fallback to general file history if -L fails
         args = ["log", f'--format=%H|||%an|||%ae|||%at|||%s', f"-{limit}", "--", git_file_path]
         raw = git(args, repo_path)
@@ -47,7 +48,7 @@ def get_function_commits(repo_path: str, file_path: str, function_name: str, lim
             h, author, email, ts, subject = parts
             commits.append({'hash': h[:7], 'full_hash': h, 'author': author, 'email': email,
                           'timestamp': int(ts) * 1000, 'subject': subject})
-    return commits
+    return commits, whole_file
 
 def get_ast_changes(repo_path: str, commit_hash: str, file_path: str) -> List[str]:
     """Extract what AST-level structures changed in this commit for this file."""
@@ -96,7 +97,7 @@ def build_causal_chain(repo_path: str, file_path: str, function_name: str, error
         else:
             file_path = str(file_abs)
 
-    commits = get_function_commits(repo_path, file_path, function_name)
+    commits, whole_file = get_function_commits(repo_path, file_path, function_name)
     if not commits:
         return {"nodes": [], "edges": [], "error": "No git history found for this function"}
 
@@ -138,5 +139,6 @@ def build_causal_chain(repo_path: str, file_path: str, function_name: str, error
         "nodes": nodes, 
         "edges": edges, 
         "function": function_name, 
-        "file": file_path
+        "file": file_path,
+        "whole_file": whole_file,
     }

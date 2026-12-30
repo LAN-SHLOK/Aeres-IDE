@@ -5,37 +5,33 @@ import Footer from '../components/Footer.jsx'
 export default function Changelog() {
   const versions = [
     {
-      version: 'v1.2.0',
-      date: 'August 5, 2026',
-      title: 'The "Catalyst" Update',
+      version: 'v0.1.2',
+      date: 'Next release',
+      title: 'Safer and more complete',
       changes: [
-        'Added Workspace Sunburst visualization for tracking directory sizes.',
-        'Added API Sandbox with local proxy support for testing endpoints.',
-        'Integrated Web Preview Sandbox with iframe injection for React apps.',
-        'Optimized RAG Engine vector embeddings for 20% faster queries.',
-        'Added automated Contract Snapshots for Python runtime testing.'
+        'Choose your AI service: Groq, Anthropic, OpenAI, Google Gemini, OpenRouter, Ollama on your own PC, or another compatible one.',
+        'Undo everything one agent task changed, with one click.',
+        'Git: a commit graph, and tools to solve merge conflicts in the editor.',
+        'Dependency Radar checks the versions you really use, now also for Rust and Go projects.',
+        'API keys, the Git token and your login are kept in the Windows Credential Manager.',
+        'Menus, the command palette and shortcuts now share one list, so they always do the same thing.',
+        'Fonts, file icons and JavaScript/TypeScript code help work without internet.'
       ]
     },
     {
-      version: 'v1.1.5',
-      date: 'July 28, 2026',
-      title: 'Performance & Polishing',
-      changes: [
-        'Refined Causal Blame Map rendering with D3 force simulation.',
-        'Redesigned "Comprehensive Capabilities" grid with premium glassmorphism.',
-        'Improved local Groq API key persistence securely via platformdirs.',
-        'Fixed an issue where Temporal Lens CPU profiles were dropping frames.'
-      ]
+      version: 'v0.1.1',
+      date: 'August 6, 2026',
+      title: 'Withdrawn',
+      changes: ['This version had a packaging mistake and should not be used. Please install a newer one.']
     },
     {
-      version: 'v1.1.0',
-      date: 'July 15, 2026',
-      title: 'The Agentic AI Release',
+      version: 'v0.1.0',
+      date: 'June 2, 2026',
+      title: 'First release',
       changes: [
-        'Introduced the 120B parameter local AI Assistant in the Chat panel.',
-        'Added autonomous codebase refactoring via "Catalyst Batch Modernize".',
-        'Implemented the Health Dashboard for automated vulnerability patching.',
-        'Initial release of full LSP integration for Python and TypeScript.'
+        'Code editor with terminal, Git, debugger and file search.',
+        'AI chat and agent with your own Groq key.',
+        'Health scan, Modernize, Dependency Radar and Temporal Lens.'
       ]
     }
   ]

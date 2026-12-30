@@ -21,38 +21,23 @@ $hiddenImports = @(
     "apscheduler.triggers.interval",
     "apscheduler.schedulers.asyncio",
     "astor",
-    "radon",
-    "groq",
+    "openai",
     "httpx",
     "bs4",
-    "jose",
     "cryptography",
     "dotenv",
     "platformdirs",
-    "psutil",
-    "watchdog",
-    "watchdog.observers",
-    "watchdog.events",
-    "aiofiles",
-    "multipart",
     "sqlite3",
-    "tree_sitter",
-    "tree_sitter_python",
     "chromadb",
     "onnxruntime",
-    "sentence_transformers",
     "tokenizers",
-    "huggingface_hub",
-    "safetensors"
+    "huggingface_hub"
 )
 
 $collectAll = @(
     "chromadb",
     "onnxruntime",
-    "sentence_transformers",
-    "tokenizers",
-    "tree_sitter",
-    "tree_sitter_python"
+    "tokenizers"
 )
 
 $excludes = @(
@@ -64,6 +49,9 @@ $excludes = @(
     "PyQt6",
     "PySide6",
     "tkinter",
+    # Not used by the app; some are optional parts of chromadb
+    "torch", "transformers", "sentence_transformers", "sklearn", "scipy", "sympy",
+    "kubernetes", "tree_sitter", "tree_sitter_python", "pandas", "PIL",
     # Browsers are not bundled, so the doc scraper uses its httpx fallback in the EXE
     "playwright"
 )
@@ -81,10 +69,6 @@ $pyinstallerArgs = @(
     "--add-data", "app;app",
     "--clean"
 ) + $importArgs + $collectArgs + $excludeArgs
-
-if (Test-Path "data") {
-    $pyinstallerArgs += @("--add-data", "data;data")
-}
 
 if (-Not (Test-Path "app\data\marketplace.json")) {
     throw "app\data\marketplace.json is missing; the Extensions panel would be empty."
@@ -106,6 +90,19 @@ Copy-Item -Recurse -Force -Path "dist\backend\*" -Destination $dest
 
 if (-Not (Test-Path "$dest\backend.exe")) {
     throw "Expected $dest\backend.exe after build, but it was not found."
+}
+
+# JS/TS language server, so code help works without internet (Node.js runs it)
+Write-Host "Adding the TypeScript language server..."
+$packages = "..\..\node_modules"
+foreach ($file in @("typescript-language-server\lib\cli.mjs", "typescript\lib\tsserver.js")) {
+    if (-Not (Test-Path "$packages\$file")) { throw "$file is missing. Run 'npm install' in the project folder first." }
+}
+foreach ($name in @("typescript-language-server", "typescript")) {
+    New-Item -ItemType Directory -Force -Path "$dest\lsp\$name\lib" | Out-Null
+    Copy-Item -Path "$packages\$name\package.json", "$packages\$name\LICENSE*" -Destination "$dest\lsp\$name"
+    # Files only: the folders inside typescript\lib are translated messages
+    Get-ChildItem -File "$packages\$name\lib" | Where-Object { $_.Extension -ne ".map" } | Copy-Item -Destination "$dest\lsp\$name\lib"
 }
 
 Write-Host "Done! Fast --onedir backend ready at $dest\backend.exe"

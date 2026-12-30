@@ -12,8 +12,12 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
+import './fonts.css'
 import './index.css'
 import { loader } from '@monaco-editor/react'
+import { useStore } from './store.js'
+
+window.electron?.ai?.choose(useStore.getState().editorSettings.ai)
 
 // Use the copy of Monaco bundled with the app (see vite.config.js) so the editor works offline.
 loader.config({ paths: { vs: new URL('./monaco/vs', document.baseURI).href } })
@@ -34,9 +38,3 @@ requestAnimationFrame(() => {
     setTimeout(() => splash.remove(), 400)
   }
 })
-
-// Load Google Fonts asynchronously (non-render-blocking)
-const fontLink = document.createElement('link')
-fontLink.rel = 'stylesheet'
-fontLink.href = 'https://fonts.googleapis.com/css2?family=Fredoka:wght@300..700&family=Quicksand:wght@300..700&display=swap'
-document.head.appendChild(fontLink)

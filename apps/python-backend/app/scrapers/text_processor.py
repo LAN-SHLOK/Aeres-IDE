@@ -1,53 +1,43 @@
-"""Text processor — chunks text for vector storage."""
+"""Splits text into pieces for the vector store."""
 
 from __future__ import annotations
 
+import re
 from typing import List
 
 
-def chunk_for_vectorization(
-    text: str, chunk_size: int = 500, overlap: int = 50
-) -> List[str]:
-    """Split text into overlapping chunks respecting sentence boundaries.
+def chunk_for_vectorization(text: str, chunk_size: int = 500) -> List[str]:
+    """Pieces of about `chunk_size` characters, cut between lines.
 
-    Args:
-        text: The source text to chunk.
-        chunk_size: Approximate number of characters per chunk.
-        overlap: Number of characters of overlap between consecutive chunks.
-
-    Returns:
-        A list of text chunks.
+    Only very long lines are cut inside, after a sentence, so version numbers and code stay whole.
+    A piece that starts in the middle of a section repeats the section's heading.
     """
-    if not text.strip():
-        return []
-
-    # Split on sentence boundaries
-    sentences: List[str] = []
-    current = ""
-    for char in text:
-        current += char
-        if char in ".!?\n" and len(current.strip()) > 10:
-            sentences.append(current.strip())
-            current = ""
-    if current.strip():
-        sentences.append(current.strip())
-
-    if not sentences:
-        return [text[:chunk_size]]
-
     chunks: List[str] = []
-    current_chunk = ""
+    current: List[str] = []
+    heading = ""
+    in_code = False
 
-    for sentence in sentences:
-        if len(current_chunk) + len(sentence) + 1 > chunk_size and current_chunk:
-            chunks.append(current_chunk.strip())
-            # Carry overlap from end of previous chunk
-            overlap_text = current_chunk[-overlap:] if len(current_chunk) > overlap else current_chunk
-            current_chunk = overlap_text + " " + sentence
-        else:
-            current_chunk = (current_chunk + " " + sentence).strip()
+    def close():
+        if any(line != heading for line in current):
+            chunks.append("\n".join(current))
 
-    if current_chunk.strip():
-        chunks.append(current_chunk.strip())
-
-    return chunks if chunks else [text[:chunk_size]]
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if line.startswith("```"):
+            in_code = not in_code
+        is_heading = not in_code and re.match(r"#{1,6} ", line)
+        parts = [line]
+        if len(line) > chunk_size:
+            parts = re.split(r"(?<=[.!?])\s+", line)
+            parts = [p[i:i + chunk_size] for p in parts for i in range(0, len(p), chunk_size)]
+        for part in parts:
+            size = sum(len(x) + 1 for x in current)
+            if current and (size + len(part) > chunk_size or (is_heading and size > chunk_size / 2)):
+                close()
+                current = [heading] if heading and not is_heading else []
+            current.append(part)
+        if is_heading:
+            heading = line[:200]
+    close()
+    return chunks

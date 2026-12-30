@@ -1,16 +1,17 @@
+import asyncio
 import os
 import json
 from typing import List, Dict
 from app.core.config import settings
-from app.rag_engine.groq_gateway import groq_complete
+from app.rag_engine.ai_gateway import ai_complete
 from app.rag_engine.vector_db import query_relevant_fix
+from app.agents.project_context import find_project_context
 
 class CodebaseAgent:
-    def __init__(self, root_path: str, api_key: str = None):
+    def __init__(self, root_path: str):
         self.root_path = root_path
-        self.api_key = api_key
 
-    async def answer_question(self, question: str, file_context: str = "") -> str:
+    async def answer_question(self, question: str, file_context: str = "", history: List[Dict] = None) -> str:
         # Fast-path: Skip CPU-heavy RAG embedding generation for simple greetings or very short queries
         clean_q = question.strip().lower().rstrip("?.! ")
         greetings = {
@@ -21,16 +22,21 @@ class CodebaseAgent:
         }
         
         if clean_q in greetings or len(clean_q) < 8:
-            context = ""
+            context = project = ""
         else:
+            project = await asyncio.to_thread(find_project_context, question, self.root_path) if self.root_path else ""
             try:
-                rag_results = query_relevant_fix(question, n_results=3)
+                # The first call loads a large model: answer without these notes rather than keep the user waiting
+                rag_results = await asyncio.wait_for(asyncio.to_thread(query_relevant_fix, question, n_results=3), 6)
                 context = "\n\n".join([r["document"] for r in rag_results])
             except Exception as e:
-                print(f"[CodebaseAgent] RAG query failed, bypassing: {e}")
+                print(f"[CodebaseAgent] RAG query failed, bypassing: {e!r}")
                 context = ""
         
-        full_context = f"Global Documentation/Context:\n{context}\n\nLocal File Context:\n{file_context}"
+        full_context = f"Global Documentation/Context:\n{context}\n\nMatching Project Files:\n{project}\n\nOpen File:\n{file_context}"
+        if history:
+            earlier = "\n".join(f"{m.get('role', 'user')}: {str(m.get('content', ''))[:2000]}" for m in history[-6:])
+            full_context += f"\n\nEarlier Messages In This Chat:\n{earlier}"
         
         system_prompt = (
             "You are Aeres IDE's lead architect. You help developers understand and modify their codebase. "
@@ -40,12 +46,7 @@ class CodebaseAgent:
         
         user_prompt = f"Context:\n{full_context}\n\nQuestion: {question}"
         
-        try:
-            answer = await groq_complete(system_prompt, user_prompt, max_tokens=4096, api_key=self.api_key)
-            return answer
-        except Exception as e:
-            print(f"[CodebaseAgent] Groq error: {e}")
-            return f"I'm sorry, I encountered an error while processing your request: {str(e)}. Please check your GROQ_API_KEY."
+        return await ai_complete(system_prompt, user_prompt, max_tokens=4096)
 
     async def agent_edit(self, instruction: str, file_path: str, file_content: str) -> dict:
         """
@@ -73,7 +74,7 @@ class CodebaseAgent:
         )
         
         try:
-            raw = await groq_complete(system_prompt, user_prompt, max_tokens=8192, temperature=0.1, model="llama-3.3-70b-versatile", api_key=self.api_key)
+            raw = await ai_complete(system_prompt, user_prompt, max_tokens=8192, temperature=0.1)
             
             # Try to parse JSON from the response
             cleaned = raw.strip()

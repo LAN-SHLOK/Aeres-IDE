@@ -1,22 +1,24 @@
+import { registerMergeConflicts } from '../../utils/mergeConflicts.js'
+import { registerLanguageFeatures } from '../../utils/languageFeatures.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import Editor, { DiffEditor } from '@monaco-editor/react'
+import Editor from '@monaco-editor/react'
 import { Camera, Clipboard } from 'lucide-react'
 import EditorTabs from './EditorTabs.jsx'
 import { useStore } from '../../store.js'
+import { openLiveServer, openTerminal } from '../../utils/terminalActions.js'
 import { emmetHTML, emmetCSS, emmetJSX } from 'emmet-monaco-es'
 import WelcomeScreen from './WelcomeScreen.jsx'
 import BatchModernizeView from './BatchModernizeView.jsx'
 import useTemporalLens from './TemporalLens.jsx'
+import { requestCloseTab, saveTab } from '../../utils/fileActions.js'
+import { debugCommand, startDebugging, stopDebugging } from '../../utils/dapClient.js'
+import { sameText } from '../../utils/paths.js'
 
 export default function CodeCanvas() {
   const tabs = useStore((s) => s.tabs)
   const activeTabId = useStore((s) => s.activeTabId)
-  const setTabDirty = useStore((s) => s.setTabDirty)
   const setTabContent = useStore((s) => s.setTabContent)
-  const closeTab = useStore((s) => s.closeTab)
-  const addTerminal = useStore((s) => s.addTerminal)
-  const setTerminalPanelOpen = useStore((s) => s.setTerminalPanelOpen)
   const editorSettings = useStore(s => s.editorSettings)
   const isAeresMode = useStore(s => s.isAeresMode)
   const openTab = useStore(s => s.openTab)
@@ -27,13 +29,8 @@ export default function CodeCanvas() {
   const disabledExtensions = useStore((s) => s.disabledExtensions || [])
 
   // Modernize state
-  const modernizeState = useStore((s) => s.modernizeState)
-  const originalCode = useStore((s) => s.originalCode)
-  const fixedCode = useStore((s) => s.fixedCode)
-  const sourceUrl = useStore((s) => s.sourceUrl)
   const setModernizeState = useStore((s) => s.setModernizeState)
   const appendFixedCode = useStore((s) => s.appendFixedCode)
-  const resetModernize = useStore((s) => s.resetModernize)
   const activeTerminalId = useStore((s) => s.activeTerminalId)
   const typewriterMode = useStore((s) => s.typewriterMode)
   const zenMode = useStore((s) => s.zenMode)
@@ -46,7 +43,7 @@ export default function CodeCanvas() {
   const monacoRef = useRef(null)
   const vimStatusRef = useRef(null)
   const lastOnChangeValue = useRef('')
-  const pendingUserEdits = useRef(new Set())
+  const applyingExternal = useRef(false)
   const highlightDecorationsRef = useRef([])
   const [editorLoaded, setEditorLoaded] = useState(false)
   const showTemporal = useStore((s) => s.showTemporal)
@@ -61,31 +58,23 @@ export default function CodeCanvas() {
   // Sync editor value when activeTab.content changes externally (e.g. from AI)
   useEffect(() => {
     if (!editorLoaded || !activeTab) return
-    const monaco = window.monaco
-    if (!monaco) return
-    const model = monaco.editor.getModel(monaco.Uri.parse(`file:///${activeTab.path.replace(/\\/g, '/')}`))
-    if (model && activeTab.content !== undefined) {
-      const currentVal = model.getValue()
-      // Normalize to handle CR/LF mismatch
-      const normCurrent = currentVal.replace(/\r\n/g, '\n')
-      const normNew = activeTab.content.replace(/\r\n/g, '\n')
-      
-      // If the store is just catching up to a value the user typed, ignore it
-      if (pendingUserEdits.current.has(normNew)) {
-        pendingUserEdits.current.delete(normNew)
-        return
-      }
+    const model = editorRef.current?.getModel()
+    // Read the live value: typing updates the store at once, so any difference is an outside change
+    const live = useStore.getState().tabs.find((t) => t.id === activeTab.id)
+    if (!model || live?.content === undefined || sameText(model.getValue(), live.content)) return
 
-      if (normCurrent !== normNew) {
-        // Use pushEditOperations to preserve undo stack and cursor position
-        model.pushEditOperations(
-          [],
-          [{ range: model.getFullModelRange(), text: activeTab.content }],
-          () => null
-        )
-      }
+    applyingExternal.current = true
+    try {
+      // Use pushEditOperations to preserve undo stack and cursor position
+      model.pushEditOperations(
+        [],
+        [{ range: model.getFullModelRange(), text: live.content }],
+        () => null
+      )
+    } finally {
+      applyingExternal.current = false
     }
-  }, [activeTab?.content, activeTab?.path, editorLoaded])
+  }, [activeTab?.id, activeTab?.content, activeTab?.path, editorLoaded, editorInstance])
 
   useEffect(() => {
     const hideMenu = () => {
@@ -343,41 +332,18 @@ export default function CodeCanvas() {
     highlightDecorationsRef.current = editor.deltaDecorations(highlightDecorationsRef.current, decs)
   }, [activeTab?.id, activeTab?.highlightLines, editorLoaded])
 
-  useEffect(() => {
-    const handler = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'w') {
-        e.preventDefault()
-        if (activeTabId) {
-          const tab = tabs.find(t => t.id === activeTabId)
-          if (tab?.isDirty && !window.confirm(`Save changes to ${tab.name}?`)) return
-          closeTab(activeTabId)
-        }
-      }
-    }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [activeTabId, closeTab, tabs])
-
     const documentVersions = useRef({})
 
     const handleChange = useCallback(
       (value) => {
         setLocalContent(value || '')
         lastOnChangeValue.current = value || ''
-        
-        // Record this value so the sync effect knows it came from the user typing
-        const normVal = (value || '').replace(/\r\n/g, '\n')
-        pendingUserEdits.current.add(normVal)
-        
-        // Prevent memory leak if user types incredibly fast and effect is delayed
-        if (pendingUserEdits.current.size > 50) {
-          const arr = Array.from(pendingUserEdits.current)
-          pendingUserEdits.current = new Set(arr.slice(arr.length - 20))
-        }
 
         if (activeTabId) {
-          setTabDirty(activeTabId, true)
-          setTabContent(activeTabId, value || '')
+          // Text pushed in from the store is not a user edit
+          if (!applyingExternal.current) {
+            setTabContent(activeTabId, value || '')
+          }
           
           // --- Real-time LSP Synchronization ---
           const tab = useStore.getState().tabs.find(t => t.id === activeTabId)
@@ -393,7 +359,7 @@ export default function CodeCanvas() {
           }
         }
       },
-      [activeTabId, setTabDirty, setTabContent]
+      [activeTabId, setTabContent]
     )
 
 
@@ -401,23 +367,20 @@ export default function CodeCanvas() {
   const handleOpenLiveServer = useCallback(async () => {
     if (!activeTab || !window.electron) return
     const name = activeTab.name.toLowerCase()
-    if (!name.endsWith('.html') && !name.endsWith('.htm')) return
     const store = useStore.getState()
-    const { id } = await window.electron.terminal.create({ cwd: store.rootPath || undefined })
-    addTerminal({ id, name: `Server: ${activeTab.name}` })
-    setTerminalPanelOpen(true)
-    useStore.setState({ activeTerminalId: id })
-    setTimeout(() => {
-      const isMac = window.electron.isMac
-      const cmd = isMac 
-        ? `npx -y live-server "${activeTab.path}" || open "${activeTab.path}"`
-        : `npx -y live-server "${activeTab.path}"; if (!$?) { Invoke-Item "${activeTab.path}" }`
-      window.electron.terminal.write(id, `${cmd}\r`)
-    }, 500)
-  }, [activeTab, addTerminal, setTerminalPanelOpen])
+    if (!name.endsWith('.html') && !name.endsWith('.htm')) {
+      store.appendOutputLog('error', 'Live Server only works with HTML files.')
+      store.showOutputPanel()
+      return
+    }
+    openLiveServer(activeTab.path, activeTab.name)
+  }, [activeTab])
 
   const handleRunFile = useCallback(async () => {
     if (!activeTab || !window.electron) return
+
+    // Run what is on screen, not the last saved version
+    if (activeTab.isDirty && !(await saveTab(activeTab.id))) return
     
     // Import runner utility dynamically to keep CodeCanvas light
     const { detectFileCommand, detectProjectCommand } = await import('../../utils/projectRunner.js')
@@ -441,187 +404,49 @@ export default function CodeCanvas() {
     if (!cmd) return
     
     if (cmd === 'open-browser' || cmd === 'live-server') {
-      const { id } = await window.electron.terminal.create({ cwd: store.rootPath || undefined })
-      addTerminal({ id, name: `Server: ${activeTab.name}` })
-      setTerminalPanelOpen(true)
-      useStore.setState({ activeTerminalId: id })
-      setTimeout(() => {
-        const isMac = window.electron.isMac
-        const cmd = isMac 
-          ? `npx -y live-server "${activeTab.path}" || open "${activeTab.path}"`
-          : `npx -y live-server "${activeTab.path}"; if (!$?) { Invoke-Item "${activeTab.path}" }`
-        window.electron.terminal.write(id, `${cmd}\r`)
-      }, 500)
+      openLiveServer(activeTab.path, activeTab.name)
       return
     }
 
-    let finalCmd = cmd
-    if (activeTab.path.endsWith('.py') && window.electron.temporal) {
-      try {
-        const normalizedPath = activeTab.path.replace(/\\/g, '/')
-        const lastSlash = Math.max(normalizedPath.lastIndexOf('/'), normalizedPath.lastIndexOf('\\'))
-        const fileDir = lastSlash !== -1 ? normalizedPath.substring(0, lastSlash) : '.'
-        const wrapperPath = `${fileDir}/.aeres_profile_wrapper.py`
-        const wrapperCode = await window.electron.temporal.wrapPython(normalizedPath)
-        await window.electron.fs.writeFile(wrapperPath, wrapperCode)
-        const pythonBin = cmd.startsWith('python3') ? 'python3' : 'python'
-        finalCmd = `${pythonBin} "${wrapperPath}"`
-      } catch (err) {
-        console.error('Failed to create Python profiling wrapper, running raw script:', err)
-      }
-    }
-
-    // Spawn a dedicated terminal tab for this command run
-    const { id } = await window.electron.terminal.create({ cwd: store.rootPath || undefined })
-    addTerminal({ id, name: `Run: ${activeTab.name}` })
-    setTerminalPanelOpen(true)
-    useStore.setState({ activeTerminalId: id })
-    setTimeout(() => {
-      window.electron.terminal.write(id, `${finalCmd}\r`)
-    }, 500)
-  }, [activeTab, localContent, addTerminal, setTerminalPanelOpen])
+    // Every run gets its own terminal tab
+    openTerminal({ name: `Run: ${activeTab.name}`, command: cmd })
+  }, [activeTab, localContent])
 
   useEffect(() => {
     const editor = editorRef.current
     const monaco = monacoRef.current
     if (!editor || !monaco || !editorLoaded) return
 
-    const handleSave = async () => {
-      if (!activeTab || !window.electron) return
-      try {
-        await window.electron.fs.writeFile(activeTab.path, localContent)
-        setTabDirty(activeTabId, false)
-        
-        // Trigger diagnostics after save if LSP is available
-        if (window.electron.lsp && window.electron.lsp.checkDiagnostics) {
-          window.electron.lsp.checkDiagnostics(activeTab.path)
-        }
-        
-        // Trigger extension host
-        import('../../utils/extensionHost.js').then(({ extensionHost }) => {
-          extensionHost.triggerSave({ path: activeTab.path })
-        })
-      } catch (err) {
-        console.error('[CodeCanvas] Save error:', err)
-      }
-    }
-
-    const handleSaveAs = async () => {
-      if (!activeTab || !window.electron) return
-      try {
-        const newPath = window.prompt('Save As - Enter path:', activeTab.path)
-        if (newPath) {
-          await window.electron.fs.writeFile(newPath, localContent)
-          const name = newPath.split(/[/\\]/).pop()
-          useStore.getState().openTab({ name, path: newPath, content: localContent, language: name.split('.').pop() || 'plaintext' })
-        }
-      } catch (err) {
-        console.error('[CodeCanvas] Save As error:', err)
-      }
-    }
-
-    const handleUndo = () => { editor.focus(); editor.trigger('menu', 'undo') }
-    const handleRedo = () => { editor.focus(); editor.trigger('menu', 'redo') }
-    const handleToggleFolding = () => {
-      editor.focus()
-      const action = editor.getAction('editor.action.toggleFold')
-      if (action) {
-        action.run()
-      } else {
-        editor.trigger('menu', 'editor.action.toggleFold')
-      }
-    }
-    const handleSelectAll = () => { editor.focus(); editor.trigger('menu', 'editor.action.selectAll') }
-    const handleNextMatch = () => { editor.focus(); editor.trigger('menu', 'editor.action.nextMatchFindAction') }
-    const handleAddMultiCursor = () => { editor.focus(); editor.trigger('menu', 'editor.action.insertCursorBelow') }
-    
-    const handleCenteredLayout = () => {
-      const current = editor.getOption(monaco.editor.EditorOption.centeredLayout)
-      editor.updateOptions({ centeredLayout: !current })
-    }
-
-    const handleGotoDefinition = () => editor.trigger('keyboard', 'editor.action.revealDefinition')
-    const handleGotoDeclaration = () => editor.trigger('keyboard', 'editor.action.revealDeclaration')
-    const handleGotoTypeDefinition = () => editor.trigger('keyboard', 'editor.action.goToTypeDefinition')
-    const handleGotoImplementation = () => editor.trigger('keyboard', 'editor.action.goToImplementation')
-    const handleNextProblem = () => editor.trigger('keyboard', 'editor.action.marker.nextInFiles')
-    const handlePrevProblem = () => editor.trigger('keyboard', 'editor.action.marker.prevInFiles')
-    const handleFindReferences = () => editor.trigger('keyboard', 'editor.action.goToReferences')
-    const handleRenameSymbol = () => editor.trigger('keyboard', 'editor.action.rename')
-
     const handleDebugStart = async () => {
       if (!activeTab || !window.electron) return
       useStore.setState({ activeSidebarTab: 'debug' })
-      const res = await window.electron.debug.launch({ filePath: activeTab.path, breakOnStart: false })
-      if (res && res.error) {
-        const store = useStore.getState();
-        store.appendOutputLog('error', 'Launch error: ' + res.error);
-        store.setActiveSidebarTab('output');
-        return
-      }
+      startDebugging(activeTab)
     }
 
-    const handleDebugStop = () => window.electron.debug.stop()
-    const handleDebugStepOver = () => window.electron.debug.stepOver()
-    const handleDebugStepInto = () => window.electron.debug.stepInto()
-    const handleDebugStepOut = () => window.electron.debug.stepOut()
+    const handleDebugStop = () => stopDebugging()
+    const handleDebugStepOver = () => debugCommand('next')
+    const handleDebugStepInto = () => debugCommand('stepIn')
+    const handleDebugStepOut = () => debugCommand('stepOut')
 
-    // Bind events to both window and document to ensure absolute bulletproof event capturing
+    // Commands from commands.js
     const events = [
-      { name: 'aeres:editor-save', handler: handleSave },
-      { name: 'aeres:editor-save-as', handler: handleSaveAs },
-      { name: 'aeres:editor-undo', handler: handleUndo },
-      { name: 'aeres:editor-redo', handler: handleRedo },
       { name: 'aeres:editor-cut', handler: handleCut },
       { name: 'aeres:editor-copy', handler: handleCopy },
       { name: 'aeres:editor-paste', handler: handlePaste },
-      { name: 'aeres:editor-toggle-folding', handler: handleToggleFolding },
-      { name: 'aeres:editor-select-all', handler: handleSelectAll },
-      { name: 'aeres:editor-next-match', handler: handleNextMatch },
-      { name: 'aeres:editor-add-multicursor', handler: handleAddMultiCursor },
-      { name: 'aeres:editor-centered-layout', handler: handleCenteredLayout },
-      { name: 'aeres:editor-goto-definition', handler: handleGotoDefinition },
-      { name: 'aeres:editor-goto-declaration', handler: handleGotoDeclaration },
-      { name: 'aeres:editor-goto-type-definition', handler: handleGotoTypeDefinition },
-      { name: 'aeres:editor-goto-implementation', handler: handleGotoImplementation },
-      { name: 'aeres:editor-next-problem', handler: handleNextProblem },
-      { name: 'aeres:editor-prev-problem', handler: handlePrevProblem },
-      { name: 'aeres:editor-find-references', handler: handleFindReferences },
-      { name: 'aeres:editor-rename-symbol', handler: handleRenameSymbol },
       { name: 'aeres:debug-start', handler: handleDebugStart },
       { name: 'aeres:debug-stop', handler: handleDebugStop },
       { name: 'aeres:debug-step-over', handler: handleDebugStepOver },
       { name: 'aeres:debug-step-into', handler: handleDebugStepInto },
       { name: 'aeres:debug-step-out', handler: handleDebugStepOut },
-      { name: 'aeres:editor-back', handler: () => editor?.trigger('keyboard', 'cursorUndo') },
-      { name: 'aeres:editor-forward', handler: () => editor?.trigger('keyboard', 'cursorRedo') },
-      { name: 'aeres:editor-last-edit', handler: () => editor?.trigger('keyboard', 'workbench.action.navigateToLastEditLocation') },
-      { name: 'aeres:editor-next', handler: () => {
-          const store = useStore.getState();
-          const idx = store.tabs.findIndex(t => t.id === store.activeTabId);
-          if (idx !== -1 && store.tabs.length > 0) store.setActiveTab(store.tabs[(idx + 1) % store.tabs.length].id);
-      }},
-      { name: 'aeres:editor-prev', handler: () => {
-          const store = useStore.getState();
-          const idx = store.tabs.findIndex(t => t.id === store.activeTabId);
-          if (idx !== -1 && store.tabs.length > 0) store.setActiveTab(store.tabs[(idx - 1 + store.tabs.length) % store.tabs.length].id);
-      }},
-      { name: 'aeres:editor-symbols', handler: () => editor?.trigger('keyboard', 'editor.action.quickOutline') },
-      { name: 'aeres:editor-goto-bracket', handler: () => editor?.trigger('keyboard', 'editor.action.jumpToBracket') },
-      { name: 'aeres:editor-goto-line', handler: () => editor?.trigger('keyboard', 'editor.action.gotoLine') },
       { name: 'aeres:open-live-server', handler: handleOpenLiveServer },
       { name: 'aeres:run-active-file', handler: handleRunFile },
       { name: 'aeres:modernize', handler: () => {
           if (!activeTab || !activeTab.path) return
           useStore.getState().setBatchModernizeState({
-            depName: 'Current File',
+            depName: '',
             files: [{ path: activeTab.path, originalCode: '', fixedCode: '', status: 'pending' }],
             currentIndex: 0
           })
-      } },
-      { name: 'aeres:new-terminal', handler: () => {
-          useStore.setState({ terminalPanelOpen: true })
-          setTimeout(() => window.dispatchEvent(new CustomEvent('aeres:select-terminal-tab', { detail: 'terminal' })), 50)
       } }
     ]
 
@@ -636,7 +461,7 @@ export default function CodeCanvas() {
         document.removeEventListener(e.name, e.handler)
       })
     }
-  }, [editorLoaded, activeTab, activeTabId, localContent, setTabDirty, handleCut, handleCopy, handlePaste, handleRunFile, handleOpenLiveServer])
+  }, [editorLoaded, activeTab, activeTabId, localContent, handleCut, handleCopy, handlePaste, handleRunFile, handleOpenLiveServer])
 
 
   // ESLint Extension Diagnostics
@@ -676,24 +501,27 @@ export default function CodeCanvas() {
     })
   }, [activeTab?.path, activeTab?.language, editorLoaded])
 
-  // Auto Save
+  const autoSave = editorSettings.autoSave || 'afterDelay'
   useEffect(() => {
-    if (!activeTab?.path || !activeTab?.isDirty || !window.electron) return
-    
-    const timeoutId = setTimeout(async () => {
-      try {
-        await window.electron.fs.writeFile(activeTab.path, localContent)
-        const store = useStore.getState()
-        if (store.activeTabId === activeTab.id) {
-          store.setTabDirty(activeTab.id, false)
-        }
-      } catch (err) {
-        console.error('[CodeCanvas] Auto-save error:', err)
+    if (autoSave !== 'onFocusChange' && autoSave !== 'onWindowChange') return
+    const saveAll = () => {
+      for (const tab of useStore.getState().tabs) if (tab.isDirty) saveTab(tab.id, { auto: true })
+    }
+    window.addEventListener('blur', saveAll)
+    const onLeave = autoSave === 'onFocusChange' ? editorRef.current?.onDidBlurEditorWidget(saveAll) : null
+    return () => { window.removeEventListener('blur', saveAll); onLeave?.dispose() }
+  }, [autoSave, editorLoaded])
+
+  // Auto Save: covers every edited tab, so switching tabs never cancels a save
+  useEffect(() => {
+    if (autoSave !== 'afterDelay' || !window.electron || !tabs.some((t) => t.isDirty && !t.conflict)) return
+    const timeoutId = setTimeout(() => {
+      for (const tab of useStore.getState().tabs) {
+        if (tab.isDirty) saveTab(tab.id, { auto: true })
       }
     }, 1000)
-    
     return () => clearTimeout(timeoutId)
-  }, [localContent, activeTab?.path, activeTab?.isDirty, activeTab?.id])
+  }, [tabs, autoSave])
 
   useEffect(() => {
     const editor = editorRef.current
@@ -752,7 +580,7 @@ export default function CodeCanvas() {
               showIfCollapsed: true,
               after: {
                 content: `    ${blame.author}, ${date} • ${blame.summary}`,
-                inlineClassName: 'text-slate-500 italic text-[10px] opacity-40 ml-4 pointer-events-none select-none'
+                inlineClassName: 'text-slate-500 italic text-[11px] opacity-40 ml-4 pointer-events-none select-none'
               }
             }
           }])
@@ -812,7 +640,7 @@ export default function CodeCanvas() {
         <span className="truncate text-xs text-aeres-muted">
           {(activeTab.path || activeTab.name || 'Untitled').split(/[/\\]/).slice(-2).join('/')}
         </span>
-        <span className="rounded bg-aeres-violet/20 px-1.5 py-px text-[10px] font-medium text-aeres-violet">
+        <span className="rounded bg-aeres-violet/20 px-1.5 py-px text-[11px] font-medium text-aeres-violet">
           {activeTab.language}
         </span>
         <div className="flex items-center gap-1 shrink-0">
@@ -826,7 +654,7 @@ export default function CodeCanvas() {
           </button>
           <button
             type="button"
-            onClick={() => useStore.setState({ activeRightTab: 'debug' })}
+            onClick={() => window.dispatchEvent(new CustomEvent('aeres:debug-start'))}
             title="Debug File"
             className="flex h-6 w-6 items-center justify-center rounded text-blue-400 hover:bg-blue-400/10 transition"
           >
@@ -835,7 +663,7 @@ export default function CodeCanvas() {
         </div>
       </div>
 
-      {hasVim && <div ref={vimStatusRef} className="h-5 shrink-0 px-3 font-mono text-[11px] text-aeres-muted" />}
+      {hasVim && <div ref={vimStatusRef} className="h-5 shrink-0 px-3 font-mono text-[12px] text-aeres-muted" />}
 
       {/* Editor Area */}
       <div className="min-h-0 flex-1">
@@ -897,86 +725,19 @@ export default function CodeCanvas() {
 
               // Setup Emmet for rapid boilerplate and element creation
               try {
-                emmetHTML(monaco)
-                emmetCSS(monaco)
-                emmetJSX(monaco)
+                editorDisposables.push(...[emmetHTML, emmetCSS, emmetJSX].map((emmet) => ({ dispose: emmet(monaco) })))
               } catch (err) {
                 console.warn('Failed to initialize Emmet:', err)
               }
 
-              // Register LSP WebSocket Completion Provider
-              let lspWs = null
-              const backendPort = useStore.getState().backendUrl?.split(':').pop() || 8008
-              try {
-                const backendUrl = useStore.getState().backendUrl || 'http://127.0.0.1:8008'
-                const wsUrl = backendUrl.replace('http://', 'ws://').replace('https://', 'wss://')
-                lspWs = new WebSocket(`${wsUrl}/api/lsp/ws`)
-                lspWs.onopen = () => console.log('[LSP WS] Connected')
-              } catch (e) {
-                console.warn('[LSP WS] Connection failed', e)
-              }
-
-              let lspCompletionResolvers = {}
-              let messageCounter = 0
-
-              if (lspWs) {
-                lspWs.onmessage = (e) => {
-                  try {
-                    const msg = JSON.parse(e.data)
-                    if (msg.type === 'completion_result' && lspCompletionResolvers[msg.id]) {
-                      lspCompletionResolvers[msg.id](msg.completions)
-                      delete lspCompletionResolvers[msg.id]
-                    }
-                  } catch (err) {}
-                }
-
-                const completionDisposable = monaco.languages.registerCompletionItemProvider(['javascript', 'python', 'typescript'], {
-                  provideCompletionItems: (model, position) => {
-                    return new Promise((resolve) => {
-                      if (lspWs.readyState !== WebSocket.OPEN) {
-                        resolve({ suggestions: [] })
-                        return
-                      }
-                      
-                      const reqId = ++messageCounter
-                      lspCompletionResolvers[reqId] = (completions) => {
-                        const suggestions = completions.map(c => ({
-                          label: c.label,
-                          kind: monaco.languages.CompletionItemKind[c.kind === 'function' ? 'Function' : 'Variable'] || monaco.languages.CompletionItemKind.Text,
-                          insertText: c.insertText,
-                          detail: c.detail
-                        }))
-                        resolve({ suggestions })
-                      }
-                      
-                      lspWs.send(JSON.stringify({
-                        type: 'completion',
-                        id: reqId,
-                        path: model.uri.toString().replace('file://', ''),
-                        content: model.getValue(),
-                        line: position.lineNumber,
-                        column: position.column
-                      }))
-                      
-                      // Timeout
-                      setTimeout(() => {
-                        if (lspCompletionResolvers[reqId]) {
-                          resolve({ suggestions: [] })
-                          delete lspCompletionResolvers[reqId]
-                        }
-                      }, 2000)
-                    })
-                  }
-                })
-                editorDisposables.push(completionDisposable)
-              }
+              editorDisposables.push(...registerLanguageFeatures(monaco), ...registerMergeConflicts(monaco))
 
               // Register debounced AI Inline Completion Provider
               let autocompleteTimer = null
               const inlineDisposable = monaco.languages.registerInlineCompletionsProvider({ pattern: '**/*' }, {
                 provideInlineCompletions: async (model, position, context, token) => {
                   const e = window.electron
-                  if (!e?.rag?.autocomplete) return { items: [] }
+                  if (!e?.rag?.autocomplete || useStore.getState().editorSettings.chatSuggestions === false) return { items: [] }
 
                   return new Promise((resolve) => {
                     if (autocompleteTimer) clearTimeout(autocompleteTimer)
@@ -1057,7 +818,7 @@ export default function CodeCanvas() {
                     }, 400)
                   })
                 },
-                freeInlineCompletions: () => {}
+                disposeInlineCompletions: () => {}
               })
 
               // Register Symbol Documentation Hover Provider
@@ -1387,7 +1148,6 @@ export default function CodeCanvas() {
               
               editor.onDidDispose(() => {
                 editorDisposables.forEach(d => d.dispose())
-                if (lspWs) lspWs.close()
                 if (autocompleteTimer) clearTimeout(autocompleteTimer)
               })
 
@@ -1448,19 +1208,6 @@ export default function CodeCanvas() {
               })
 
               // Keyboard triggers bubble-up triggers from Monaco Editor
-              editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Comma, () => {
-                document.dispatchEvent(new CustomEvent('aeres:open-settings'))
-              })
-              editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyX, () => {
-                document.dispatchEvent(new CustomEvent('aeres:open-extensions'))
-              })
-              editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyP, () => {
-                document.dispatchEvent(new CustomEvent('aeres:open-palette'))
-              })
-              editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP, () => {
-                document.dispatchEvent(new CustomEvent('aeres:open-quickopen'))
-              })
-
               editor.addAction({
                 id: 'aeres.causalBlame',
                 label: 'Aeres: Trace cause chain',
@@ -1474,7 +1221,7 @@ export default function CodeCanvas() {
                   useStore.setState({ activeRightTab: 'causemap' })
                   useStore.setState({
                     causalTarget: {
-                      filePath: activeTab.path,
+                      filePath: useStore.getState().tabs.find((t) => t.id === useStore.getState().activeTabId)?.path,
                       functionName: word.word,
                       repoPath: rootPath,
                     },
@@ -1487,37 +1234,10 @@ export default function CodeCanvas() {
                 label: 'Open with Live Server',
                 contextMenuGroupId: 'aeres',
                 contextMenuOrder: 1,
-                run: async (ed) => {
-                  const store = useStore.getState()
-                  const activeTab = store.tabs.find(t => t.id === store.activeTabId)
-                  if (!activeTab || !activeTab.path) return
-                  const isHTML = activeTab.name.endsWith('.html') || activeTab.name.endsWith('.htm')
-                  if (!isHTML) {
-                    const store = useStore.getState();
-                    store.appendOutputLog('error', "Live Server only supports HTML files!");
-                    store.setActiveSidebarTab('output');
-                    return
-                  }
-                  if (!window.electron) return
-                  const { id } = await window.electron.terminal.create({ cwd: store.rootPath || undefined })
-                  store.addTerminal({ id, name: `Server: ${activeTab.name}` })
-                  store.setTerminalPanelOpen(true)
-                  useStore.setState({ activeTerminalId: id })
-                  
-                  // live-server defaults to 8080. We track it in store for the "Copy Link" feature.
-                  store.setbackendUrl('http://127.0.0.1:8080')
-                  
-                  setTimeout(() => {
-                    const isMac = window.electron.isMac
-                    const cmd = isMac 
-                      ? `npx -y live-server "${activeTab.path}" || open "${activeTab.path}"`
-                      : `npx -y live-server "${activeTab.path}"; if (!$?) { Invoke-Item "${activeTab.path}" }`
-                    window.electron.terminal.write(id, `${cmd}\r`)
-                  }, 500)
-                },
+                run: () => document.dispatchEvent(new CustomEvent('aeres:open-live-server')),
               })
               // --- URL Hover Link Opener ---
-              monaco.languages.registerHoverProvider('*', {
+              editorDisposables.push(monaco.languages.registerHoverProvider('*', {
                 provideHover: (model, position) => {
                   const lineContent = model.getLineContent(position.lineNumber)
                   const urlRegex = /(https?:\/\/[^\s"'`()<>]+)/g
@@ -1538,7 +1258,7 @@ export default function CodeCanvas() {
                   }
                   return null
                 }
-              })
+              }))
 
               // --- LSP Providers ---
               const getLspLanguage = (lang) => {
@@ -1546,122 +1266,6 @@ export default function CodeCanvas() {
                 if (lang === 'typescriptreact') return 'typescript'
                 return lang
               }
-              const lspLanguages = [
-                'python', 'javascript', 'typescript', 'javascriptreact', 'typescriptreact',
-                'html', 'css', 'json', 'go', 'rust', 'java', 'cpp', 'c', 'yaml', 
-                'dart', 'ruby', 'php', 'lua', 'kotlin', 'csharp', 'swift', 'elixir', 
-                'haskell', 'zig'
-              ]
-              const language = activeTab.language
-
-              if (lspLanguages.includes(language) && window.electron?.lsp) {
-                const activeLang = getLspLanguage(language)
-                // Ensure server is started
-                const storeState = useStore.getState()
-                window.electron.lsp.start(activeLang, storeState.rootPath, storeState.activeEnvironment?.binPath)
-
-                monaco.languages.registerCompletionItemProvider(language, {
-                  triggerCharacters: ['.', '/', '@', '<', '>', ':', '"', "'", '=', '-'],
-                  provideCompletionItems: async (model, position) => {
-                    const res = await window.electron.lsp.request(activeLang, 'textDocument/completion', {
-                      textDocument: { uri: `file:///${activeTab.path.replace(/\\/g, '/')}` },
-                      position: { line: position.lineNumber - 1, character: position.column - 1 }
-                    })
-                    return { suggestions: (res?.items || res || []).map(i => ({
-                      label: i.label,
-                      kind: i.kind,
-                      insertText: i.insertText || i.label,
-                      documentation: i.documentation,
-                      range: { startLineNumber: position.lineNumber, startColumn: position.column, endLineNumber: position.lineNumber, endColumn: position.column }
-                    })) }
-                  }
-                })
-
-                monaco.languages.registerHoverProvider(language, {
-                  provideHover: async (model, position) => {
-                    const res = await window.electron.lsp.request(activeLang, 'textDocument/hover', {
-                      textDocument: { uri: `file:///${activeTab.path.replace(/\\/g, '/')}` },
-                      position: { line: position.lineNumber - 1, character: position.column - 1 }
-                    })
-                    if (!res?.contents) return null
-                    return {
-                      contents: Array.isArray(res.contents) ? res.contents : [res.contents],
-                      range: res.range
-                    }
-                  }
-                })
-
-                monaco.languages.registerDefinitionProvider(language, {
-                  provideDefinition: async (model, position) => {
-                    const res = await window.electron.lsp.request(activeLang, 'textDocument/definition', {
-                      textDocument: { uri: `file:///${activeTab.path.replace(/\\/g, '/')}` },
-                      position: { line: position.lineNumber - 1, character: position.column - 1 }
-                    })
-                    if (!res) return null
-                    const locs = Array.isArray(res) ? res : [res]
-                    return locs.map(l => ({
-                      uri: monaco.Uri.parse(l.uri),
-                      range: {
-                        startLineNumber: l.range.start.line + 1,
-                        startColumn: l.range.start.character + 1,
-                        endLineNumber: l.range.end.line + 1,
-                        endColumn: l.range.end.character + 1
-                      }
-                    }))
-                  }
-                })
-
-                monaco.languages.registerReferenceProvider(language, {
-                  provideReferences: async (model, position) => {
-                    const res = await window.electron.lsp.request(activeLang, 'textDocument/references', {
-                      textDocument: { uri: `file:///${activeTab.path.replace(/\\/g, '/')}` },
-                      position: { line: position.lineNumber - 1, character: position.column - 1 },
-                      context: { includeDeclaration: true }
-                    })
-                    return (res || []).map(l => ({
-                      uri: monaco.Uri.parse(l.uri),
-                      range: {
-                        startLineNumber: l.range.start.line + 1,
-                        startColumn: l.range.start.character + 1,
-                        endLineNumber: l.range.end.line + 1,
-                        endColumn: l.range.end.character + 1
-                      }
-                    }))
-                  }
-                })
-
-                monaco.languages.registerRenameProvider(language, {
-                  provideRenameEdits: async (model, position, newName) => {
-                    const res = await window.electron.lsp.request(activeLang, 'textDocument/rename', {
-                      textDocument: { uri: `file:///${activeTab.path.replace(/\\/g, '/')}` },
-                      position: { line: position.lineNumber - 1, character: position.column - 1 },
-                      newName
-                    })
-                    if (!res || !res.changes) return null
-                    const edits = []
-                    for (const uri in res.changes) {
-                      for (const edit of res.changes[uri]) {
-                        edits.push({
-                          resource: monaco.Uri.parse(uri),
-                          edit: {
-                            range: {
-                              startLineNumber: edit.range.start.line + 1,
-                              startColumn: edit.range.start.character + 1,
-                              endLineNumber: edit.range.end.line + 1,
-                              endColumn: edit.range.end.character + 1
-                            },
-                            text: edit.newText
-                          }
-                        })
-                      }
-                    }
-                    return { edits }
-                  }
-                })
-
-                // --- LSP Synchronization moved to useEffect and handleChange ---
-              }
-              
               // --- VS Code Boilerplate Snippets ---
               const snippets = {
                 'javascript': [
@@ -1693,9 +1297,8 @@ export default function CodeCanvas() {
                 ]
               }
               
-              const mySnippets = snippets[language] || []
-              if (mySnippets.length > 0) {
-                monaco.languages.registerCompletionItemProvider(language, {
+              for (const [language, mySnippets] of Object.entries(snippets)) {
+                editorDisposables.push(monaco.languages.registerCompletionItemProvider(language, {
                   provideCompletionItems: (model, position) => {
                     const word = model.getWordUntilPosition(position)
                     const range = {
@@ -1715,7 +1318,7 @@ export default function CodeCanvas() {
                       }))
                     }
                   }
-                })
+                }))
               }
 
               // --- Breakpoint Management ---
@@ -1723,7 +1326,9 @@ export default function CodeCanvas() {
                 if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ||
                     e.target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS) {
                   const line = e.target.position.lineNumber
-                  useStore.getState().toggleBreakpoint(activeTab.path, line)
+                  const { tabs, activeTabId: openId, toggleBreakpoint } = useStore.getState()
+                  const path = tabs.find((t) => t.id === openId)?.path
+                  if (path) toggleBreakpoint(path, line)
                 }
               })
             }}
@@ -1735,6 +1340,8 @@ export default function CodeCanvas() {
               wordWrap: editorSettings.wordWrap,
               minimap: { enabled: editorSettings.minimap },
               automaticLayout: true,
+              // Not loaded from disk yet: typing now would replace the real file
+              readOnly: activeTab.content === undefined,
               contextmenu: false,
               fixedOverflowWidgets: true,
               formatOnType: true,
@@ -1753,6 +1360,7 @@ export default function CodeCanvas() {
               cursorSmoothCaretAnimation: 'on',
               smoothScrolling: true,
               folding: true,
+              glyphMargin: true, // where breakpoint dots are drawn
               links: true,
               mouseWheelZoom: true,
               acceptSuggestionOnCommitCharacter: true,
@@ -1786,7 +1394,7 @@ export default function CodeCanvas() {
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
                   Open with Live Server
                 </span>
-                <span className="text-[9px] opacity-65 font-mono">Alt+L</span>
+                <span className="text-[11px] opacity-65 font-mono">Alt+L</span>
               </button>
               <div className="h-[1px] bg-black/25 my-1" />
             </>
@@ -1803,7 +1411,7 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Go to Definition</span>
-            <span className="text-[9px] opacity-65 font-mono">F12</span>
+            <span className="text-[11px] opacity-65 font-mono">F12</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.goToTypeDefinition'); setContextMenu({ visible: false }) }}
@@ -1822,14 +1430,14 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Go to Implementations</span>
-            <span className="text-[9px] opacity-65 font-mono">Ctrl+F12</span>
+            <span className="text-[11px] opacity-65 font-mono">Ctrl+F12</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.goToReferences'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Go to References</span>
-            <span className="text-[9px] opacity-65 font-mono">Shift+F12</span>
+            <span className="text-[11px] opacity-65 font-mono">Shift+F12</span>
           </button>
 
           {/* Peek Submenu */}
@@ -1839,17 +1447,17 @@ export default function CodeCanvas() {
               className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs rounded-xl transition-all ${activePeekSubmenu ? 'bg-aeres-violet/20 text-violet-400 font-bold' : 'text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold'}`}
             >
               <span>Peek</span>
-              <span className={`text-[9px] opacity-65 transition-transform ${activePeekSubmenu ? 'rotate-90' : ''}`}>▸</span>
+              <span className={`text-[11px] opacity-65 transition-transform ${activePeekSubmenu ? 'rotate-90' : ''}`}>▸</span>
             </button>
             {activePeekSubmenu && (
               <div className="pl-3 pr-1 py-1 flex flex-col gap-1 border-l-2 border-violet-500/20 ml-3.5 my-1 bg-black/10 rounded-r-xl animate-in slide-in-from-top-1 duration-100">
                 <button onClick={() => { triggerMonacoAction('editor.action.peekDefinition'); setContextMenu({ visible: false }) }}
-                  className="w-full text-left px-2 py-1.5 text-[11px] text-slate-300 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-lg transition-all"
+                  className="w-full text-left px-2 py-1.5 text-[12px] text-slate-300 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-lg transition-all"
                 >
                   Peek Definition
                 </button>
                 <button onClick={() => { triggerMonacoAction('editor.action.peekReferences'); setContextMenu({ visible: false }) }}
-                  className="w-full text-left px-2 py-1.5 text-[11px] text-slate-300 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-lg transition-all"
+                  className="w-full text-left px-2 py-1.5 text-[12px] text-slate-300 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-lg transition-all"
                 >
                   Peek References
                 </button>
@@ -1864,7 +1472,7 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Find All References</span>
-            <span className="text-[9px] opacity-65 font-mono">Shift+Alt+F12</span>
+            <span className="text-[11px] opacity-65 font-mono">Shift+Alt+F12</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.goToImplementation'); setContextMenu({ visible: false }) }}
@@ -1877,7 +1485,7 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Show Call Hierarchy</span>
-            <span className="text-[9px] opacity-65 font-mono">Shift+Alt+H</span>
+            <span className="text-[11px] opacity-65 font-mono">Shift+Alt+H</span>
           </button>
 
           <div className="h-[1px] bg-black/25 my-1" />
@@ -1893,7 +1501,7 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Open Inline Chat</span>
-            <span className="text-[9px] opacity-65 font-mono">Ctrl+I</span>
+            <span className="text-[11px] opacity-65 font-mono">Ctrl+I</span>
           </button>
           
           <button onClick={() => { handleExplain(); setContextMenu({ visible: false }) }}
@@ -1915,35 +1523,35 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Rename Symbol</span>
-            <span className="text-[9px] opacity-65 font-mono">F2</span>
+            <span className="text-[11px] opacity-65 font-mono">F2</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.changeAll'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Change All Occurrences</span>
-            <span className="text-[9px] opacity-65 font-mono">Ctrl+F2</span>
+            <span className="text-[11px] opacity-65 font-mono">Ctrl+F2</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.formatDocument'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Format Document</span>
-            <span className="text-[9px] opacity-65 font-mono">Shift+Alt+F</span>
+            <span className="text-[11px] opacity-65 font-mono">Shift+Alt+F</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.refactor'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Refactor...</span>
-            <span className="text-[9px] opacity-65 font-mono">Ctrl+Shift+R</span>
+            <span className="text-[11px] opacity-65 font-mono">Ctrl+Shift+R</span>
           </button>
           
           <button onClick={() => { triggerMonacoAction('editor.action.sourceAction'); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Source Action...</span>
-            <span className="text-[9px] opacity-65 font-mono">Alt+Insert</span>
+            <span className="text-[11px] opacity-65 font-mono">Alt+Insert</span>
           </button>
 
           <div className="h-[1px] bg-black/25 my-1" />
@@ -1953,21 +1561,21 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Cut</span>
-            <span className="text-[9px] opacity-65 font-mono">Ctrl+X</span>
+            <span className="text-[11px] opacity-65 font-mono">Ctrl+X</span>
           </button>
           
           <button onClick={() => { handleCopy(); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Copy</span>
-            <span className="text-[9px] opacity-65 font-mono">Ctrl+C</span>
+            <span className="text-[11px] opacity-65 font-mono">Ctrl+C</span>
           </button>
           
           <button onClick={() => { handlePaste(); setContextMenu({ visible: false }) }}
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Paste</span>
-            <span className="text-[9px] opacity-65 font-mono">Ctrl+V</span>
+            <span className="text-[11px] opacity-65 font-mono">Ctrl+V</span>
           </button>
 
           <div className="h-[1px] bg-black/25 my-1" />
@@ -1977,7 +1585,7 @@ export default function CodeCanvas() {
             className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-slate-200 hover:bg-aeres-violet hover:text-black hover:font-bold rounded-xl transition-all"
           >
             <span>Command Palette...</span>
-            <span className="text-[9px] opacity-65 font-mono">Ctrl+Shift+P</span>
+            <span className="text-[11px] opacity-65 font-mono">Ctrl+Shift+P</span>
           </button>
 
           <div className="h-[1px] bg-black/25 my-1" />
@@ -2009,7 +1617,7 @@ export default function CodeCanvas() {
                   <div className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
                   <div className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
                   <div className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
-                  <span className="text-[10px] text-slate-400 font-mono ml-2">{codeSnapData.fileName}</span>
+                  <span className="text-[11px] text-slate-400 font-mono ml-2">{codeSnapData.fileName}</span>
                 </div>
                 {/* Code Body */}
                 <pre className="text-xs text-white leading-relaxed font-mono whitespace-pre overflow-x-auto max-h-72 p-1">

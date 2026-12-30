@@ -64,9 +64,6 @@ export default function ApiSandboxPanel() {
   const handleGenerateAI = async () => {
     setLoading(true)
     try {
-      const port = useStore.getState().backendUrl?.split(':').pop() || 8008
-      const auth = localStorage.getItem('aeres-token')
-      
       const targetMethod = method === 'GET' ? 'POST' : method
       if (method === 'GET') setMethod('POST')
 
@@ -74,12 +71,11 @@ export default function ApiSandboxPanel() {
       const res = await fetch(`${backendUrl}/api/ai/generate-api-payload`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${auth}`
+          'Content-Type': 'application/json'
         },
         body: JSON.stringify({ method: targetMethod, url })
       })
-      if (!res.ok) throw new Error('Failed to generate payload')
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`)
       const data = await res.json()
       
       try {
@@ -92,7 +88,7 @@ export default function ApiSandboxPanel() {
     } catch (err) {
       console.error(err)
       const store = useStore.getState();
-      store.appendOutputLog('error', 'Failed to generate AI payload');
+      store.appendOutputLog('error', `The AI could not write a body: ${err.message}`);
       store.setActiveSidebarTab('output');
     } finally {
       setLoading(false)
@@ -140,7 +136,7 @@ export default function ApiSandboxPanel() {
         <div className="flex flex-col w-1/2 border-r border-slate-800 bg-[#0a0a0f] overflow-y-auto custom-scrollbar p-4 gap-4">
           
           <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Request URL</label>
+            <label className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Request URL</label>
             <div className="flex rounded-lg border border-slate-700/60 overflow-hidden bg-[#161622] shadow-inner focus-within:border-aeres-violet focus-within:ring-1 focus-within:ring-aeres-violet/30 transition-all">
               <select 
                 value={method} 
@@ -167,7 +163,7 @@ export default function ApiSandboxPanel() {
           </div>
 
           <div className="flex flex-col gap-1.5 mt-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Headers (JSON)</label>
+            <label className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Headers (JSON)</label>
             <textarea 
               value={headers}
               onChange={(e) => setHeaders(e.target.value)}
@@ -177,7 +173,7 @@ export default function ApiSandboxPanel() {
           </div>
 
           <div className="flex flex-col gap-1.5 flex-1 min-h-[200px]">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Body (JSON)</label>
+            <label className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Body (JSON)</label>
             <textarea 
               value={body}
               onChange={(e) => setBody(e.target.value)}
@@ -191,7 +187,7 @@ export default function ApiSandboxPanel() {
         {/* Right Side: Response */}
         <div className="flex flex-col w-1/2 bg-[#0d0e15] overflow-hidden">
           <div className="flex items-center justify-between px-4 py-2 border-b border-slate-800 bg-[#12131c]">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Response</span>
+            <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Response</span>
             
             <div className="flex items-center gap-4 text-xs font-mono">
               {status && (
@@ -217,7 +213,7 @@ export default function ApiSandboxPanel() {
                 </div>
               </div>
             ) : response ? (
-              <pre className="text-[11px] font-mono text-slate-300 whitespace-pre-wrap word-break-all">
+              <pre className="text-[12px] font-mono text-slate-300 whitespace-pre-wrap word-break-all">
                 {response}
               </pre>
             ) : (

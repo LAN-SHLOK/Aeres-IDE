@@ -87,6 +87,49 @@ def extract_context_block(content: str, line: int, window: int = 10) -> str:
     return "\n".join(lines[start:end])
 
 
+_HASH_COMMENTS = {"python", "ruby", "shell", "r", "perl", "yaml", "toml", "elixir"}
+
+
+def without_comments(content: str, language: str) -> List[str]:
+    """The lines of the file with every comment replaced by spaces. Strings stay, Python docstrings do not."""
+    python = language == "python"
+    hashes = language in _HASH_COMMENTS or language == "php"
+    slashes = language not in _HASH_COMMENTS
+    out, i, quote = [], 0, ""
+    while i < len(content):
+        if quote:
+            if content[i] == "\\":
+                step = content[i:i + 2]
+            elif content.startswith(quote, i):
+                step, quote = quote, ""
+            elif content[i] == "\n" and quote != "`":
+                step, quote = "\n", ""  # not closed on its line: it was no string
+            else:
+                step = content[i]
+            out.append(step)
+            i += len(step)
+            continue
+        end = None
+        if python and content.startswith(('"""', "'''"), i):
+            close = content.find(content[i:i + 3], i + 3)
+            end = len(content) if close < 0 else close + 3
+        elif (hashes and content[i] == "#" and not content.startswith("#[", i)) or (slashes and content.startswith("//", i)):
+            close = content.find("\n", i)
+            end = len(content) if close < 0 else close
+        elif slashes and content.startswith("/*", i):
+            close = content.find("*/", i + 2)
+            end = len(content) if close < 0 else close + 2
+        if end is not None:
+            out.append("".join("\n" if c == "\n" else " " for c in content[i:end]))
+            i = end
+            continue
+        if content[i] in "\"'`" and not (language == "rust" and content[i] == "'"):
+            quote = content[i]
+        out.append(content[i])
+        i += 1
+    return "".join(out).split("\n")
+
+
 def traverse_and_flag(content: str, language: str) -> List[DeprecationFlag]:
     db = load_deprecation_db()
     lang_key = language
@@ -97,7 +140,7 @@ def traverse_and_flag(content: str, language: str) -> List[DeprecationFlag]:
         return []
 
     flags: List[DeprecationFlag] = []
-    lines = content.splitlines()
+    lines = without_comments(content, language)
 
     for pattern, info in patterns.items():
         excludes = info.get("exclude", [])

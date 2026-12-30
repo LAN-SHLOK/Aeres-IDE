@@ -1,24 +1,28 @@
 import { useState, useEffect } from 'react'
-import { useStore } from '../../store.js'
+import { openTerminal } from '../../utils/terminalActions.js'
 
 export default function NewProjectWizard({ onClose }) {
   const [projectName, setProjectName] = useState('my-app')
   const [selectedTemplate, setSelectedTemplate] = useState('react-vite')
 
+  const bin = window.electron?.platform === 'win32' ? '.\\.venv\\Scripts\\' : './.venv/bin/'
   const templates = [
     { id: 'react-vite', name: 'React + Vite', desc: 'Modern React with fast HMR', command: 'npm create vite@latest {{name}} -- --template react' },
     { id: 'vue-vite', name: 'Vue + Vite', desc: 'Vue 3 with Vite tooling', command: 'npm create vite@latest {{name}} -- --template vue' },
     { id: 'nextjs', name: 'Next.js', desc: 'React framework for production', command: 'npx create-next-app@latest {{name}}' },
-    { id: 'svelte', name: 'SvelteKit', desc: 'Cybernetically enhanced web apps', command: 'npm create svelte@latest {{name}}' },
+    { id: 'svelte', name: 'SvelteKit', desc: 'Cybernetically enhanced web apps', command: 'npx sv create {{name}}' },
     { id: 'express', name: 'Express API', desc: 'Basic Node.js API scaffold', command: 'npx express-generator {{name}}' },
-    { id: 'fastapi', name: 'Python FastAPI', desc: 'High-performance Python API', command: 'mkdir {{name}}; cd {{name}}; python -m venv venv; pip install fastapi uvicorn' },
-    { id: 'django', name: 'Django', desc: 'Python Web Framework', command: 'django-admin startproject {{name}}' },
+    { id: 'fastapi', name: 'Python FastAPI', desc: 'High-performance Python API', command: `mkdir {{name}}; cd {{name}}; python -m venv .venv; ${bin}python -m pip install fastapi uvicorn` },
+    { id: 'django', name: 'Django', desc: 'Python Web Framework', command: `mkdir {{name}}; cd {{name}}; python -m venv .venv; ${bin}python -m pip install django; ${bin}django-admin startproject config .` },
     { id: 'rust-cargo', name: 'Rust (Cargo)', desc: 'Rust binary project', command: 'cargo new {{name}}' },
     { id: 'go-module', name: 'Go Module', desc: 'Standard Go project structure', command: 'mkdir {{name}}; cd {{name}}; go mod init {{name}}' },
     { id: 'dotnet-api', name: 'ASP.NET Core Web API', desc: 'C# robust backend', command: 'dotnet new webapi -n {{name}}' },
     { id: 'angular', name: 'Angular', desc: 'Google\'s Web Framework', command: 'npx @angular/cli new {{name}} --defaults' },
     { id: 'nestjs', name: 'NestJS', desc: 'Scalable Node.js framework', command: 'npx @nestjs/cli new {{name}} --package-manager npm' }
   ]
+
+  // The name becomes part of a terminal command
+  const validName = /^[a-z0-9][a-z0-9._-]*$/i.test(projectName.trim())
 
   // Close on Escape key
   useEffect(() => {
@@ -30,7 +34,7 @@ export default function NewProjectWizard({ onClose }) {
   }, [onClose])
 
   const handleCreate = () => {
-    if (!projectName.trim()) return
+    if (!validName) return
 
     const template = templates.find((t) => t.id === selectedTemplate)
     if (!template) return
@@ -40,13 +44,7 @@ export default function NewProjectWizard({ onClose }) {
     // Close the wizard
     onClose()
 
-    // Dispatch event to open a new terminal and run the command
-    // We can just open the terminal panel, wait a tick, then send the command
-    const store = useStore.getState()
-    store.setTerminalPanelOpen(true)
-    
-    // Fire a custom event to App.jsx to create the terminal and run
-    document.dispatchEvent(new CustomEvent('aeres:scaffold-project', { detail: { command: finalCommand } }))
+    openTerminal({ name: 'New project', command: finalCommand })
   }
 
   return (
@@ -58,7 +56,7 @@ export default function NewProjectWizard({ onClose }) {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
             New Project Wizard
           </h2>
-          <button onClick={onClose} className="text-aeres-muted hover:text-white transition-colors">
+          <button aria-label="Close" title="Close" onClick={onClose} className="text-aeres-muted hover:text-white transition-colors">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
@@ -76,6 +74,7 @@ export default function NewProjectWizard({ onClose }) {
               placeholder="e.g. my-awesome-app"
               autoFocus
             />
+            {!validName && <p className="mt-2 text-xs text-amber-400">Use letters, numbers, dots, dashes and underscores, without spaces.</p>}
           </div>
 
           {/* Templates Grid */}

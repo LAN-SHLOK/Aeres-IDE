@@ -1,7 +1,7 @@
 export default function CommitHistory({ commits }) {
   return (
     <div className="flex flex-col h-full bg-aeres-bg">
-      <div className="p-2 border-b border-aeres-border bg-aeres-surface text-[10px] font-bold uppercase tracking-wider text-aeres-muted">
+      <div className="p-2 border-b border-aeres-border bg-aeres-surface text-[11px] font-bold uppercase tracking-wider text-aeres-muted">
         Commit History
       </div>
       <div className="flex-1 overflow-y-auto p-2 space-y-3 no-scrollbar relative">
@@ -12,7 +12,7 @@ export default function CommitHistory({ commits }) {
               <div className="w-4 h-4 rounded-full bg-aeres-surface border-2 border-aeres-violet flex-shrink-0 mt-0.5" />
               <div className="flex-1 bg-aeres-surface/40 border border-aeres-border rounded-lg p-2 hover:border-aeres-violet/50 transition-colors group cursor-pointer">
                 <div className="text-xs font-bold text-white mb-1 group-hover:text-aeres-violet transition-colors">{c.message}</div>
-                <div className="flex justify-between items-center text-[10px] text-aeres-muted">
+                <div className="flex justify-between items-center text-[11px] text-aeres-muted">
                   <span className="truncate max-w-[120px]">{c.author}</span>
                   <span className="font-mono bg-aeres-bg px-1 rounded text-aeres-blue">{c.hash}</span>
                 </div>
@@ -20,7 +20,7 @@ export default function CommitHistory({ commits }) {
             </div>
           ))
         ) : (
-          <div className="relative z-10 text-center text-[10px] text-aeres-muted pt-8 italic">No recent commits found.</div>
+          <div className="relative z-10 text-center text-[11px] text-aeres-muted pt-8 italic">No recent commits found.</div>
         )}
       </div>
     </div>

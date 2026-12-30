@@ -4,7 +4,27 @@
  * Supports 30+ languages and all major frameworks.
  */
 
+import { askUser } from './ask.js'
 import { useStore } from '../store.js'
+import { quote } from './terminalActions.js'
+
+/** Run the second command only if the first one worked. Windows PowerShell has no "&&". */
+const thenRun = (first, second) =>
+  onWindows() ? `${first}; if ($?) { ${second} }` : `${first} && ${second}`
+
+const onWindows = () => window.electron?.platform === 'win32'
+
+/** Installs pytest only when it is missing. */
+const withPytest = (command) => {
+  const check = `python -c "import importlib.util as u, sys; sys.exit(u.find_spec('pytest') is None)"`
+  const install = 'python -m pip install pytest'
+  return onWindows() ? `${check}; if (!$?) { ${install} }; ${command}` : `${check} || ${install}; ${command}`
+}
+
+async function rootFileNames(rootPath) {
+  const tree = await window.electron.fs.getTree(rootPath)
+  return (Array.isArray(tree) ? tree : tree?.children || []).map((n) => n.name || '')
+}
 
 /**
  * Detects the run command for a single file based on its extension/language.
@@ -28,7 +48,7 @@ export async function detectFileCommand(filePath, content) {
         await window.electron.fs.createFolder(aeresDir)
         const runnerPath = `${aeresDir}${sep}temporal_runner.py`
         const runnerCode = `
-import sys, cProfile, pstats, json, os
+import sys, cProfile, pstats, json, os, traceback
 def main():
     if len(sys.argv) < 2: sys.exit(1)
     script_path = sys.argv[1]
@@ -41,10 +61,20 @@ def main():
         print(f"Error: {e}")
         sys.exit(1)
     globals_dict = {'__name__': '__main__', '__file__': script_path, '__builtins__': __builtins__}
+    error = None
     profiler.enable()
     try: exec(code, globals_dict)
-    except BaseException: pass
+    except BaseException as e: error = e
     finally: profiler.disable()
+    try: save_timings(profiler)
+    except Exception: pass
+    if isinstance(error, (SystemExit, KeyboardInterrupt)): raise error
+    if error is not None:
+        # Show the program's own error, without the lines of this runner
+        traceback.print_exception(type(error), error, error.__traceback__.tb_next)
+        sys.exit(1)
+
+def save_timings(profiler):
     stats = pstats.Stats(profiler)
     new_data = {}
     for func, (cc, nc, tt, ct, callers) in stats.stats.items():
@@ -83,10 +113,10 @@ def main():
 if __name__ == '__main__': main()
 `.trim()
         await window.electron.fs.writeFile(runnerPath, runnerCode)
-        return `python "${runnerPath}" "${filePath}"`
+        return `python ${quote(runnerPath)} ${quote(filePath)}`
       }
     } catch (e) {}
-    return `python "${filePath}"`
+    return `python ${quote(filePath)}`
   }
   // JavaScript & TypeScript
   const isJs = (lower.endsWith('.js') && !lower.endsWith('.jsx')) || lower.endsWith('.mjs') || lower.endsWith('.cjs')
@@ -176,79 +206,79 @@ function processProfile(profile) {
 }
 `.trim()
         await window.electron.fs.writeFile(runnerPath, runnerCode)
-        return isTs ? `npx tsx --require "${runnerPath}" "${filePath}"` : `node --require "${runnerPath}" "${filePath}"`
+        return isTs ? `npx tsx --require ${quote(runnerPath)} ${quote(filePath)}` : `node --require ${quote(runnerPath)} ${quote(filePath)}`
       }
     } catch (e) {}
-    if (isTs) return `npx tsx "${filePath}"`
-    return `node "${filePath}"`
+    if (isTs) return `npx tsx ${quote(filePath)}`
+    return `node ${quote(filePath)}`
   }
   // Go
-  if (lower.endsWith('.go')) return `go run "${filePath}"`
+  if (lower.endsWith('.go')) return `go run ${quote(filePath)}`
   // Rust
   if (lower.endsWith('.rs')) return `cargo run`
   // Ruby
-  if (lower.endsWith('.rb')) return `ruby "${filePath}"`
+  if (lower.endsWith('.rb')) return `ruby ${quote(filePath)}`
   // PHP
-  if (lower.endsWith('.php')) return `php "${filePath}"`
+  if (lower.endsWith('.php')) return `php ${quote(filePath)}`
   // Java
   if (lower.endsWith('.java')) {
     const className = filePath.split(/[/\\]/).pop().replace('.java', '')
-    return `javac "${filePath}" && java ${className}`
+    const dir = filePath.slice(0, Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'))) || '.'
+    return thenRun(`javac ${quote(filePath)}`, `java -cp ${quote(dir)} ${quote(className)}`)
   }
   // Kotlin
   if (lower.endsWith('.kt') || lower.endsWith('.kts')) {
-    if (lower.endsWith('.kts')) return `kotlinc -script "${filePath}"`
-    const className = filePath.split(/[/\\]/).pop().replace('.kt', 'Kt')
-    return `kotlinc "${filePath}" -include-runtime -d output.jar && java -jar output.jar`
+    if (lower.endsWith('.kts')) return `kotlinc -script ${quote(filePath)}`
+    return thenRun(`kotlinc ${quote(filePath)} -include-runtime -d output.jar`, 'java -jar output.jar')
   }
   // C#
   if (lower.endsWith('.cs')) return `dotnet run`
   // C
   if (lower.endsWith('.c')) {
     const outputName = 'output.exe'
-    return `gcc "${filePath}" -o ${outputName} && ./${outputName}`
+    return thenRun(`gcc ${quote(filePath)} -o ${outputName}`, `./${outputName}`)
   }
   // C++
   if (lower.endsWith('.cpp') || lower.endsWith('.cc') || lower.endsWith('.cxx')) {
     const outputName = 'output.exe'
-    return `g++ "${filePath}" -o ${outputName} && ./${outputName}`
+    return thenRun(`g++ ${quote(filePath)} -o ${outputName}`, `./${outputName}`)
   }
   // Dart
-  if (lower.endsWith('.dart')) return `dart run "${filePath}"`
+  if (lower.endsWith('.dart')) return `dart run ${quote(filePath)}`
   // Swift
-  if (lower.endsWith('.swift')) return `swift "${filePath}"`
+  if (lower.endsWith('.swift')) return `swift ${quote(filePath)}`
   // Lua
-  if (lower.endsWith('.lua')) return `lua "${filePath}"`
+  if (lower.endsWith('.lua')) return `lua ${quote(filePath)}`
   // Perl
-  if (lower.endsWith('.pl') || lower.endsWith('.pm')) return `perl "${filePath}"`
+  if (lower.endsWith('.pl') || lower.endsWith('.pm')) return `perl ${quote(filePath)}`
   // R
-  if (lower.endsWith('.r') || lower.endsWith('.rscript')) return `Rscript "${filePath}"`
+  if (lower.endsWith('.r') || lower.endsWith('.rscript')) return `Rscript ${quote(filePath)}`
   // Elixir
-  if (lower.endsWith('.exs') || lower.endsWith('.ex')) return `elixir "${filePath}"`
+  if (lower.endsWith('.exs') || lower.endsWith('.ex')) return `elixir ${quote(filePath)}`
   // Haskell
-  if (lower.endsWith('.hs')) return `runghc "${filePath}"`
+  if (lower.endsWith('.hs')) return `runghc ${quote(filePath)}`
   // Scala
-  if (lower.endsWith('.scala')) return `scala "${filePath}"`
+  if (lower.endsWith('.scala')) return `scala ${quote(filePath)}`
   // Shell
-  if (lower.endsWith('.sh')) return `bash "${filePath}"`
-  if (lower.endsWith('.zsh')) return `zsh "${filePath}"`
-  if (lower.endsWith('.fish')) return `fish "${filePath}"`
+  if (lower.endsWith('.sh')) return `bash ${quote(filePath)}`
+  if (lower.endsWith('.zsh')) return `zsh ${quote(filePath)}`
+  if (lower.endsWith('.fish')) return `fish ${quote(filePath)}`
   // PowerShell
-  if (lower.endsWith('.ps1')) return `pwsh -File "${filePath}"`
+  if (lower.endsWith('.ps1')) return `${onWindows() ? 'powershell -ExecutionPolicy Bypass' : 'pwsh'} -File ${quote(filePath)}`
   // Batch
-  if (lower.endsWith('.bat') || lower.endsWith('.cmd')) return `"${filePath}"`
+  if (lower.endsWith('.bat') || lower.endsWith('.cmd')) return `& ${quote(filePath)}`
   // Nim
-  if (lower.endsWith('.nim')) return `nim compile --run "${filePath}"`
+  if (lower.endsWith('.nim')) return `nim compile --run ${quote(filePath)}`
   // Zig
-  if (lower.endsWith('.zig')) return `zig run "${filePath}"`
+  if (lower.endsWith('.zig')) return `zig run ${quote(filePath)}`
   // F# script
-  if (lower.endsWith('.fsx')) return `dotnet fsi "${filePath}"`
+  if (lower.endsWith('.fsx')) return `dotnet fsi ${quote(filePath)}`
   // F# compiled
   if (lower.endsWith('.fs')) return `dotnet run`
   // Clojure
-  if (lower.endsWith('.clj') || lower.endsWith('.cljs')) return `clojure -M "${filePath}"`
+  if (lower.endsWith('.clj') || lower.endsWith('.cljs')) return `clojure -M ${quote(filePath)}`
   // Erlang
-  if (lower.endsWith('.erl')) return `escript "${filePath}"`
+  if (lower.endsWith('.erl')) return `escript ${quote(filePath)}`
   // HTML
   if (lower.endsWith('.html') || lower.endsWith('.htm')) {
     try {
@@ -305,9 +335,14 @@ def main():
     pytest_args = sys.argv[1:]
     profiler = cProfile.Profile()
     profiler.enable()
-    try: pytest.main(pytest_args)
-    except SystemExit: pass
+    exit_code = 1
+    try: exit_code = pytest.main(pytest_args)
     finally: profiler.disable()
+    try: save_timings(profiler)
+    except Exception: pass
+    sys.exit(exit_code)
+
+def save_timings(profiler):
     stats = pstats.Stats(profiler)
     new_data = {}
     for func, (cc, nc, tt, ct, callers) in stats.stats.items():
@@ -355,7 +390,7 @@ if __name__ == '__main__': main()
           const filename = parts.pop();
           testPath = [...parts, `test_${filename}`].join(sepPath);
         }
-        return `python -m pip install -q pytest; python "${runnerPath}" "${testPath}" -v`;
+        return withPytest(`python ${quote(runnerPath)} ${quote(testPath)} -v`);
       }
     } catch(e) {}
 
@@ -366,9 +401,9 @@ if __name__ == '__main__': main()
       const filename = parts.pop();
       const testFilename = `test_${filename}`;
       const testPath = [...parts, testFilename].join(sep);
-      return `python -m pip install -q pytest; python -m pytest "${testPath}" -v`;
+      return withPytest(`python -m pytest ${quote(testPath)} -v`);
     }
-    return `python -m pip install -q pytest; python -m pytest "${filePath}" -v`;
+    return withPytest(`python -m pytest ${quote(filePath)} -v`);
   }
 
   // --- AI-POWERED DETECTION ENGINE ---
@@ -419,8 +454,8 @@ DO NOT wrap the response in markdown code blocks. DO NOT provide any explanation
         cmd = cmd.replace(/^`|`$/g, '').trim();
         
         if (cmd && !cmd.includes('\n')) {
-          console.log("[AI Test Runner] Detected command:", cmd);
-          return cmd;
+          // The AI wrote this command, so the user decides whether it runs
+          return await askUser(`The AI suggests this command to run the tests:\n\n${cmd}\n\nRun it?`, { ok: 'Run' }) ? cmd : null;
         }
       }
     } catch (e) {
@@ -439,14 +474,14 @@ DO NOT wrap the response in markdown code blocks. DO NOT provide any explanation
     const framework = await _detectJsTestFramework(rootPath, filePath)
     
     if (isTest) {
-      if (framework === 'vitest') return `npx vitest run "${filePath}"`
-      if (framework === 'mocha') return `npx mocha "${filePath}"`
-      return `npx jest "${filePath}" --no-coverage --passWithNoTests`
+      if (framework === 'vitest') return `npx vitest run ${quote(filePath)}`
+      if (framework === 'mocha') return `npx mocha ${quote(filePath)}`
+      return `npx jest ${quote(filePath)} --no-coverage --passWithNoTests`
     } else {
       // For source files, run related tests (tests that import this file)
-      if (framework === 'vitest') return `npx vitest related "${filePath}" --run`
-      if (framework === 'mocha') return `npx mocha "${filePath}"`
-      return `npx jest --findRelatedTests "${filePath}" --no-coverage --passWithNoTests`
+      if (framework === 'vitest') return `npx vitest related ${quote(filePath)} --run`
+      if (framework === 'mocha') return `npx mocha ${quote(filePath)}`
+      return `npx jest --findRelatedTests ${quote(filePath)} --no-coverage --passWithNoTests`
     }
   }
 
@@ -458,9 +493,9 @@ DO NOT wrap the response in markdown code blocks. DO NOT provide any explanation
   if (lower.endsWith('.rs')) return `cargo test`
 
   // Ruby (rspec or minitest)
-  if (lower.endsWith('_spec.rb')) return `rspec "${filePath}"`
-  if (lower.endsWith('_test.rb')) return `ruby -Itest "${filePath}"`
-  if (lower.endsWith('.rb')) return `rspec "${filePath}"`
+  if (lower.endsWith('_spec.rb')) return `rspec ${quote(filePath)}`
+  if (lower.endsWith('_test.rb')) return `ruby -Itest ${quote(filePath)}`
+  if (lower.endsWith('.rb')) return `rspec ${quote(filePath)}`
 
   // Java
   if (lower.endsWith('test.java') || lower.endsWith('tests.java')) return `mvn test`
@@ -478,26 +513,26 @@ DO NOT wrap the response in markdown code blocks. DO NOT provide any explanation
   if (lower.endsWith('.cpp') || lower.endsWith('.cc')) return `ctest --output-on-failure`
 
   // PHP
-  if (lower.endsWith('test.php') || lower.endsWith('tests.php')) return `phpunit "${filePath}"`
-  if (lower.endsWith('.php')) return `phpunit "${filePath}"`
+  if (lower.endsWith('test.php') || lower.endsWith('tests.php')) return `phpunit ${quote(filePath)}`
+  if (lower.endsWith('.php')) return `phpunit ${quote(filePath)}`
 
   // Dart / Flutter
-  if (lower.endsWith('_test.dart')) return `dart test "${filePath}"`
-  if (lower.endsWith('.dart')) return `dart test "${filePath}"`
+  if (lower.endsWith('_test.dart')) return `dart test ${quote(filePath)}`
+  if (lower.endsWith('.dart')) return `dart test ${quote(filePath)}`
 
   // Swift
   if (lower.endsWith('tests.swift')) return `swift test`
   if (lower.endsWith('.swift')) return `swift test`
 
   // Lua (busted)
-  if (lower.endsWith('.lua')) return `busted "${filePath}"`
+  if (lower.endsWith('.lua')) return `busted ${quote(filePath)}`
 
   // Elixir
-  if (lower.endsWith('_test.exs')) return `mix test "${filePath}"`
+  if (lower.endsWith('_test.exs')) return `mix test ${quote(filePath)}`
   if (lower.endsWith('.exs') || lower.endsWith('.ex')) return `mix test`
 
   // Haskell
-  if (lower.endsWith('spec.hs') || lower.endsWith('_spec.hs')) return `runghc "${filePath}"`
+  if (lower.endsWith('spec.hs') || lower.endsWith('_spec.hs')) return `runghc ${quote(filePath)}`
   if (lower.endsWith('.hs')) return `stack test`
 
   // Scala
@@ -505,24 +540,24 @@ DO NOT wrap the response in markdown code blocks. DO NOT provide any explanation
   if (lower.endsWith('.scala')) return `sbt test`
 
   // R
-  if (lower.endsWith('.r') || lower.endsWith('.R')) return `Rscript -e "testthat::test_file('${filePath}')"`
+  if (lower.endsWith('.r') || lower.endsWith('.R')) return `Rscript -e ${quote(`testthat::test_file('${filePath.replace(/\\/g, '/')}')`)}`
 
   // Perl
-  if (lower.endsWith('.pl') || lower.endsWith('.pm')) return `perl -Ilib "${filePath}"`
+  if (lower.endsWith('.pl') || lower.endsWith('.pm')) return `perl -Ilib ${quote(filePath)}`
 
   // Shell (bats)
-  if (lower.endsWith('.bats')) return `bats "${filePath}"`
-  if (lower.endsWith('.sh')) return `bash "${filePath}"`
+  if (lower.endsWith('.bats')) return `bats ${quote(filePath)}`
+  if (lower.endsWith('.sh')) return `bash ${quote(filePath)}`
 
   // PowerShell (Pester)
-  if (lower.endsWith('.tests.ps1') || lower.endsWith('.test.ps1')) return `pwsh -Command "Invoke-Pester '${filePath}' -Output Detailed"`
-  if (lower.endsWith('.ps1')) return `pwsh -Command "Invoke-Pester '${filePath}' -Output Detailed"`
+  if (lower.endsWith('.tests.ps1') || lower.endsWith('.test.ps1')) return onWindows() ? `Invoke-Pester ${quote(filePath)}` : `pwsh -Command ${quote(`Invoke-Pester '${filePath}'`)}`
+  if (lower.endsWith('.ps1')) return onWindows() ? `Invoke-Pester ${quote(filePath)}` : `pwsh -Command ${quote(`Invoke-Pester '${filePath}'`)}`
 
   // Nim
-  if (lower.endsWith('.nim')) return `nim c -r "${filePath}"`
+  if (lower.endsWith('.nim')) return `nim c -r ${quote(filePath)}`
 
   // Zig
-  if (lower.endsWith('.zig')) return `zig test "${filePath}"`
+  if (lower.endsWith('.zig')) return `zig test ${quote(filePath)}`
 
   // F#
   if (lower.endsWith('.fs') || lower.endsWith('.fsx')) return `dotnet test`
@@ -572,8 +607,8 @@ export async function detectProjectCommand(rootPath) {
     for (const entry of ['main.py', 'app.py', 'manage.py']) {
       const pyPath = `${rootPath}${sep}${entry}`
       if (await exists(pyPath)) {
-        if (entry === 'manage.py') return `python "${pyPath}" runserver`
-        return `python "${pyPath}"`
+        if (entry === 'manage.py') return `python ${quote(pyPath)} runserver`
+        return `python ${quote(pyPath)}`
       }
     }
   } catch { /* ignore */ }
@@ -594,11 +629,7 @@ export async function detectProjectCommand(rootPath) {
     const dotnetExtensions = ['.csproj', '.fsproj', '.sln']
     // Try to read tree and look for .NET project files (getTree is the real preload API)
     if (window.electron?.fs?.getTree) {
-      const tree = await window.electron.fs.getTree(rootPath)
-      if (tree && tree.children) {
-        const hasDotnet = tree.children.some(n => dotnetExtensions.some(ext => n.name?.endsWith(ext)))
-        if (hasDotnet) return 'dotnet run'
-      }
+      if ((await rootFileNames(rootPath)).some((name) => dotnetExtensions.some(ext => name.endsWith(ext)))) return 'dotnet run'
     }
   } catch { /* ignore */ }
 
@@ -618,11 +649,7 @@ export async function detectProjectCommand(rootPath) {
   if (await exists(`${rootPath}${sep}stack.yaml`)) return 'stack run'
   try {
     if (window.electron?.fs?.getTree) {
-      const tree = await window.electron.fs.getTree(rootPath)
-      if (tree && tree.children) {
-        const hasCabal = tree.children.some(n => n.name?.endsWith('.cabal'))
-        if (hasCabal) return 'cabal run'
-      }
+      if ((await rootFileNames(rootPath)).some((name) => name.endsWith('.cabal'))) return 'cabal run'
     }
   } catch { /* ignore */ }
 
@@ -639,11 +666,7 @@ export async function detectProjectCommand(rootPath) {
   // 13. Nim / Nimble — look for .nimble file
   try {
     if (window.electron?.fs?.getTree) {
-      const tree = await window.electron.fs.getTree(rootPath)
-      if (tree && tree.children) {
-        const hasNimble = tree.children.some(n => n.name?.endsWith('.nimble'))
-        if (hasNimble) return 'nimble run'
-      }
+      if ((await rootFileNames(rootPath)).some((name) => name.endsWith('.nimble'))) return 'nimble run'
     }
   } catch { /* ignore */ }
   if (await exists(`${rootPath}${sep}nim.cfg`)) return 'nim compile --run src/main.nim'
@@ -706,7 +729,7 @@ export async function detectProjectTestCommand(rootPath) {
     }
   } catch { /* ignore */ }
 
-  if (await exists(`${rootPath}${sep}pytest.ini`) || await exists(`${rootPath}${sep}pyproject.toml`)) return 'python -m pip install -q pytest; python -m pytest -v'
+  if (await exists(`${rootPath}${sep}pytest.ini`) || await exists(`${rootPath}${sep}pyproject.toml`)) return withPytest('python -m pytest -v')
   if (await exists(`${rootPath}${sep}Cargo.toml`)) return 'cargo test'
   if (await exists(`${rootPath}${sep}go.mod`)) return 'go test ./...'
   if (await exists(`${rootPath}${sep}pom.xml`)) return 'mvn test'
@@ -723,19 +746,7 @@ export async function detectProjectTestCommand(rootPath) {
   try {
     const dotnetExtensions = ['.csproj', '.fsproj']
     if (window.electron?.fs?.getTree) {
-      const tree = await window.electron.fs.getTree(rootPath)
-      if (tree && tree.children) {
-        const hasDotnet = tree.children.some(n => dotnetExtensions.some(ext => n.name?.endsWith(ext)))
-        if (hasDotnet) return 'dotnet test'
-        const hasNimble = tree.children.some(n => n.name?.endsWith('.nimble'))
-        if (hasNimble) return 'nimble test'
-        const hasCabal = tree.children.some(n => n.name?.endsWith('.cabal'))
-        if (hasCabal) return 'cabal test'
-        const hasGemfile = tree.children.some(n => n.name === 'Gemfile')
-        if (hasGemfile) return 'bundle exec rspec'
-        const hasComposer = tree.children.some(n => n.name === 'composer.json')
-        if (hasComposer) return 'phpunit'
-      }
+      if ((await rootFileNames(rootPath)).some((name) => dotnetExtensions.some((ext) => name.endsWith(ext)))) return 'dotnet test'
     }
   } catch { /* ignore */ }
 
@@ -880,9 +891,9 @@ export function getTestFrameworkName(language) {
 export async function detectDebugCommand(filePath, rootPath) {
   const lower = filePath.toLowerCase()
   
-  if (lower.endsWith('.py')) return `python -m pdb "${filePath}"`
-  if (lower.endsWith('.js') || lower.endsWith('.mjs') || lower.endsWith('.cjs')) return `node inspect "${filePath}"`
-  if (lower.endsWith('.ts') && !lower.endsWith('.tsx')) return `node --inspect -r tsx "${filePath}"`
+  if (lower.endsWith('.py')) return `python -m pdb ${quote(filePath)}`
+  if (lower.endsWith('.js') || lower.endsWith('.mjs') || lower.endsWith('.cjs')) return `node inspect ${quote(filePath)}`
+  if (lower.endsWith('.ts') && !lower.endsWith('.tsx')) return `node --inspect -r tsx ${quote(filePath)}`
   // JSX/TSX — launch dev server in debug/inspect mode
   if (lower.endsWith('.jsx') || lower.endsWith('.tsx')) {
     if (rootPath) {
@@ -899,13 +910,13 @@ export async function detectDebugCommand(filePath, rootPath) {
   }
   if (lower.endsWith('.go')) return `dlv debug`
   if (lower.endsWith('.rs')) return `cargo run`
-  if (lower.endsWith('.rb')) return `rdbg "${filePath}"`
-  if (lower.endsWith('.php')) return `phpdbg -qrr "${filePath}"`
+  if (lower.endsWith('.rb')) return `rdbg ${quote(filePath)}`
+  if (lower.endsWith('.php')) return `phpdbg -qrr ${quote(filePath)}`
   if (lower.endsWith('.c') || lower.endsWith('.cpp')) return `gdb --args output.exe`
   if (lower.endsWith('.cs')) return `dotnet run --configuration Debug`
   if (lower.endsWith('.java')) return `java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=5005`
   if (lower.endsWith('.kt')) return `gradle run --debug-jvm`
-  if (lower.endsWith('.dart')) return `dart run --observe "${filePath}"`
+  if (lower.endsWith('.dart')) return `dart run --observe ${quote(filePath)}`
   if (lower.endsWith('.swift')) return `swift run`
   
   return null

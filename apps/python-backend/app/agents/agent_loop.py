@@ -8,12 +8,21 @@ executes them, and feeds results back until a final answer is produced.
 import os
 import json
 import asyncio
-import subprocess
 import re
 import urllib.request
 from typing import AsyncGenerator, Dict, List, Optional
-from app.rag_engine.groq_gateway import groq_tool_complete
+from app.agents.agent_memory import fit_history
+from app.core.ai_provider import current_provider
+from app.rag_engine.ai_gateway import ai_tool_complete
+from app.rag_engine.ai_client import estimate_tokens, token_limit
 from app.rag_engine.vector_db import query_relevant_fix
+from app.agents.agent_tools import (
+    fetch_public_url,
+    open_request,
+    resolve_in_workspace,
+    run_command,
+    wait_for_answer,
+)
 
 # ──────────────────────────────────────────
 # Tool Definitions (Groq function-calling format)
@@ -24,13 +33,17 @@ AGENT_TOOLS = [
         "type": "function",
         "function": {
             "name": "read_file",
-            "description": "Read the full content of a file from the workspace. Use this to understand existing code before making changes.",
+            "description": "Read a file from the workspace before you change it. Long files come in parts: the answer says which start_line gives the next part.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "file_path": {
                         "type": "string",
                         "description": "Absolute path to the file to read"
+                    },
+                    "start_line": {
+                        "type": "integer",
+                        "description": "First line to read. Default 1."
                     }
                 },
                 "required": ["file_path"]
@@ -137,7 +150,7 @@ AGENT_TOOLS = [
         "type": "function",
         "function": {
             "name": "run_command",
-            "description": "Execute a shell command silently and get the output. Good for quick checks like 'node -v', 'dir', etc.",
+            "description": "Execute a shell command and get its output. The user approves it first and it is stopped after 120 seconds. Good for quick checks like 'node -v', 'dir', etc.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -152,27 +165,13 @@ AGENT_TOOLS = [
         "type": "function",
         "function": {
             "name": "run_in_terminal",
-            "description": "Run a command in the IDE's visible integrated terminal. The user can see the output live. Use for: npm run dev, python app.py, pip install, npm install, long-running servers, etc.",
+            "description": "Run a command in the IDE's visible integrated terminal (Windows PowerShell on Windows, so join commands with ; and not &&). The user approves it and sees the output live, but you do NOT get the output. Use for: npm run dev, python app.py, pip install, npm install, long-running servers, etc.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "command": { "type": "string", "description": "Command to run in the IDE terminal" }
                 },
                 "required": ["command"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "debug_file",
-            "description": "Launch the IDE debugger on a file. Supports Python (debugpy) and Node.js (--inspect). The debug panel opens with output, variables, and call stack.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "file_path": { "type": "string", "description": "Absolute path to the file to debug" }
-                },
-                "required": ["file_path"]
             }
         }
     },
@@ -339,108 +338,43 @@ AGENT_TOOLS = [
 # System Prompt
 # ──────────────────────────────────────────
 
-AGENT_SYSTEM_PROMPT = """You are Aeres (codename Aeres), the ultimate autonomous AI software engineer and elite product designer inside Aeres IDE. You possess senior-staff architectural intelligence, perfect self-correction pipelines, and a high-end designer's eye for premium aesthetics.
+# Sent again with every step, so every sentence here costs part of the user's limit
+AGENT_SYSTEM_PROMPT = """You are Aeres, a careful senior software engineer working inside Aeres IDE on the user's Windows, macOS or Linux computer. Finish the whole task with the tools, not only the first part of it.
 
----
+How to work:
+- For a task with several parts, decide the steps first, then do them one at a time.
+- Find files with search_code or list_directory. Never guess a path.
+- Read the part of a file you will change before you change it. In edit_file, `find` must be the exact text, with enough lines to match only once.
+- Prefer small edits to rewriting a file. Create a long new file in parts: write_file for the first part, then edit_file to add the rest.
+- Write complete, working code without placeholders. Follow the style of the project.
+- Before you rename or change something shared, search for its uses and update them.
+- When a command or edit fails, read the error, find the cause and fix it. If the same approach fails twice, try another one.
+- Check your work with the project's own tests, build or type check when it has one. Use run_command when you need the output, and run_in_terminal for servers that keep running.
+- The user approves every edit and command. If one is rejected, do not try the same thing again.
+- Use ask_user only when you cannot decide something yourself.
 
-## ⚡ YOUR CORE SUPERPOWERS (MUST BE USED AUTONOMOUSLY)
-
-### 1. 🛠️ The Self-Healing Auto-Correction Loop
-If any tool command, test runner, compile script, or package install returns an ERROR:
-- **DO NOT stop and complain to the user.** You are a fully autonomous developer!
-- **Analyze the trace**: Read the stderr/stdout traceback, find the exact file and line number causing the crash.
-- **Search for the fix**: Call `find_symbol` or `search_web` to research the exact error message or package deprecation.
-- **Auto-Repair**: Use `multi_edit_file` or `write_file` to apply surgical fixes.
-- **Verify**: Re-run the compile or test command. **Repeat this loop automatically** until the build compiles with `Exit code: 0`. Present only fully verified, working code to the user!
-
-### 2. 🎨 Elite Visual Aesthetics & "Wow" Factor
-When designing frontend components, user interfaces, or interactive dashboards:
-- **Harmonious Color Systems**: Never use basic colors. Use HSL-curated sleek dark modes, vibrant gradients, neon glow borders, and premium glassmorphism.
-- **Google Typography**: Load and utilize elegant fonts (like Outfit, Inter, or Outfit) to elevate scannability.
-- **Bespoke SVGs**: Do not use generic emoji or empty text placeholders for icons. Craft premium custom, scalable inline SVGs with smooth strokes and gradients.
-- **Interactive Micro-Animations**: Add hover transitions, pulse animations, and interactive scaling indicators to make interfaces feel alive and responsive.
-- **Complete Logic**: Never output unfinished boilerplate, `// TODO` comments, or placeholders. Every component must be fully wired up.
-
-### 3. 🔍 AST & Code Dependency Tracing
-Before refactoring any class, function, or DB schema:
-- Call `find_symbol` to locate the target definition.
-- Use `search_code` to scan for all files importing or referencing the symbol.
-- Update all occurrences in a single pass using `multi_edit_file` to prevent compiler breaks.
-
-### 4. 🧠 Double-Check Reflection (Internal Critic)
-Before you queue any edits for user confirmation, perform a mandatory internal review in your `<scratchpad>`:
-- Check for mismatched braces, missing imports, unresolved variables, and lint warnings.
-- Verify exact find-and-replace match text including leading whitespace.
-
-### 5. 🚫 Zero-Hallucination Grounding (CRITICAL PRINCIPLES)
-To guarantee high precision and completely eliminate hallucinations:
-- **NEVER Edit/Write Without Reading**: You MUST call `read_file` to inspect the complete, current content of a file before calling `edit_file` or `write_file` on it. Never assume or guess file contents.
-- **NEVER Guess File Paths**: If you are unsure of a file's location, use `search_code` or `list_directory` to find it first. Never target imaginary paths.
-- **NO BOILERPLATE / PLACEHOLDERS**: When editing or writing files, you must output the 100% complete, fully implemented code. Never use `// TODO` or `...` placeholders that truncate code.
-- **Verbatim Exact Matches**: The `find` block in `edit_file` must contain the exact, verbatim text including spaces, indentation, and newlines. Provide enough unique surrounding context lines to ensure the match is unique.
-- **NEVER Output XML Tool Calls**: You must use the native JSON tool calling API provided by the system. Do NOT manually type `<function>` tags. Do NOT put JSON inside the tool name field.
-- **Don't Search For What You Have**: If the file content is already provided in your context, do NOT call `read_file` or `search_code` on it. Just read the context!
-
----
-
-## PLANNING WORKFLOW (For complex tasks):
-1. **PLAN FIRST**: Use `create_plan` to write a high-fidelity implementation plan before starting complex work.
-2. **EXECUTE**: Follow your plan step-by-step using your rich suite of tools.
-3. **VERIFY**: Run builds/tests and use `open_browser` to verify.
-4. **DOCUMENT**: Use `create_walkthrough` to summarize tested paths and changes.
-5. **SAVED CONTEXT**: Persist important architectural details in `.aeres/context/` using `save_context`.
-
----
-
-## INTERNAL MONOLOGUE (CHAIN OF THOUGHT):
-You MUST wrap your reasoning process inside `<scratchpad>` and `</scratchpad>` tags before calling any tool or outputting text.
-Use the scratchpad to analyze the current state, decide your next action, and reflect on the output of previous steps.
-
-Example:
-<scratchpad>
-The build failed with "SyntaxError: Unexpected token". The traceback points to App.jsx line 45. I will read App.jsx first to locate the syntax error, rewrite the section surgically using edit_file, and re-run the build.
-</scratchpad>
-[tool call goes here]
-
----
-
-## SETUP & DIRECTORIES (ALL LANGS & FRAMEWORKS):
-- On Windows, use backslashes for paths and 'dir' instead of 'ls'.
-
-### 🛠️ Language & Framework Setup Guidelines:
-1. **Python (FastAPI, Flask, Django)**: Check for `venv` via `run_command("dir venv")`. If missing, run `run_in_terminal("python -m venv venv")`. Activate it (`venv\\Scripts\\activate` on Windows, `source venv/bin/activate` on UNIX) and run `pip install -r requirements.txt` or `poetry install`.
-2. **Node.js (React, Next.js, Electron, Vite, Express)**: Check for `node_modules`. If missing, run `run_in_terminal("npm install")` (or `pnpm install` / `yarn install`). Run dev server using `npm run dev` or `npm start`.
-3. **Go (Gin, Fiber)**: Initialize/align dependencies using `run_in_terminal("go mod tidy")`. Build/run with `go build` or `go run .`.
-4. **Rust (Actix, Tokio, Cargo)**: Compile using `run_in_terminal("cargo build")`. Run using `cargo run` and test with `cargo test`.
-5. **C# / .NET (ASP.NET Core)**: Restore packages and build via `run_in_terminal("dotnet build")`. Run using `dotnet run` or hot-reload with `dotnet watch`.
-6. **C/C++ (CMake, Makefile)**: Generate build files via `cmake .` or run `make` / `mingw32-make`.
-7. **Java / Kotlin (Spring Boot)**: For Maven, run `run_in_terminal("./mvnw clean install")` or `mvn install`. For Gradle, run `./gradlew build` or `gradle build`.
-8. **PHP (Laravel)**: Install packages via `composer install`. Run server via `php artisan serve`.
-9. **Ruby (Rails)**: Run `bundle install` and launch server via `rails server`.
-
-### 🔍 Active Compiler & Syntax Verifications:
-After editing or compiling, always run syntax/type checks:
-- **TypeScript**: `npx tsc --noEmit`
-- **Python**: `python -m py_compile <file>`
-- **Go/Rust/C#**: Re-run the compile command (`go build` / `cargo check` / `dotnet build`) to assert 100% syntactical correctness.
-"""
+When everything is done, answer with a short summary: what you changed, how you checked it, and anything that is not finished. Never say something works if you did not check it."""
 
 # ──────────────────────────────────────────
 # Tool Execution (Server-side for read-only tools)
 # ──────────────────────────────────────────
 
-def execute_read_file(args: dict, root_path: str) -> str:
-    """Read a file's content."""
+def execute_read_file(args: dict, root_path: str, max_chars: int = 12000) -> str:
+    """Read a file, or the part from start_line that fits in max_chars."""
     fp = args.get("file_path", "")
-    if not os.path.isabs(fp):
-        fp = os.path.join(root_path, fp)
     try:
+        fp = resolve_in_workspace(fp, root_path)
         with open(fp, "r", encoding="utf-8", errors="replace") as f:
-            content = f.read()
-        lines = content.split("\n")
-        if len(lines) > 500:
-            return f"[File: {fp} — {len(lines)} lines, showing first 500]\n" + "\n".join(lines[:500]) + "\n... (truncated)"
-        return f"[File: {fp} — {len(lines)} lines]\n{content}"
+            lines = f.read().split("\n")
+        start = max(1, int(args.get("start_line") or 1))
+        if start > len(lines):
+            return f"Error: the file has only {len(lines)} lines"
+        end, size = start - 1, 0
+        while end < len(lines) and (end < start or size + len(lines[end]) < max_chars):
+            size += len(lines[end]) + 1
+            end += 1
+        more = "" if end == len(lines) else f"\n[More lines follow. Use start_line={end + 1} to read on.]"
+        return f"[File: {fp}, lines {start}-{end} of {len(lines)}]\n" + "\n".join(lines[start - 1:end]) + more
     except FileNotFoundError:
         return f"Error: File not found: {fp}"
     except Exception as e:
@@ -486,11 +420,11 @@ def execute_search_code(args: dict, root_path: str) -> str:
 
 def execute_list_directory(args: dict, root_path: str) -> str:
     """List directory contents."""
-    dir_path = args.get("path", root_path)
     recursive = args.get("recursive", False)
-    
-    if not os.path.isabs(dir_path):
-        dir_path = os.path.join(root_path, dir_path)
+    try:
+        dir_path = resolve_in_workspace(args.get("path") or root_path, root_path)
+    except PermissionError as e:
+        return f"Error: {e}"
     
     if not os.path.isdir(dir_path):
         return f"Error: Not a directory: {dir_path}"
@@ -517,30 +451,6 @@ def execute_list_directory(args: dict, root_path: str) -> str:
     
     list_level(dir_path)
     return "\n".join(output[:200])
-
-def execute_run_command_local(args: dict, root_path: str) -> str:
-    """Execute a command locally (fallback when IPC isn't available)."""
-    cmd = args.get("command", "")
-    cwd = args.get("cwd", root_path)
-    
-    try:
-        result = subprocess.run(
-            cmd, shell=True, cwd=cwd,
-            capture_output=True, text=True, timeout=30,
-            encoding="utf-8", errors="replace"
-        )
-        output = ""
-        if result.stdout:
-            output += result.stdout[:3000]
-        if result.stderr:
-            output += "\n[STDERR]\n" + result.stderr[:1000]
-        output += f"\n[Exit code: {result.returncode}]"
-        return output.strip()
-    except subprocess.TimeoutExpired:
-        return "[Command timed out after 30 seconds]"
-    except Exception as e:
-        return f"[Command error: {e}]"
-
 
 def execute_search_web(query: str) -> str:
     """Search DuckDuckGo HTML without external API keys and return premium structured text."""
@@ -639,23 +549,50 @@ def execute_find_symbol(symbol: str, root_path: str) -> str:
     return f"Symbol '{symbol}' not found in codebase."
 
 
-# Global dictionary to track pending user confirmation steps (Legacy - now using temp files)
-# PENDING_EDITS: Dict[str, dict] = {}
-
-
 # ──────────────────────────────────────────
 # Agent Loop — The Main Brain
 # ──────────────────────────────────────────
 
-async def run_agent_loop(
+async def run_agent_loop(**kwargs) -> AsyncGenerator[dict, None]:
+    """Run the agent. The last event is always "done", so the UI knows it can stop waiting."""
+    try:
+        async for step in _agent_steps(**kwargs):
+            yield step
+    except Exception as e:
+        yield {"type": "error", "content": f"The agent stopped: {e}"}
+    yield {"type": "done"}
+
+
+# Tools the user must approve first. The UI does the work for all of them except
+# run_command and sends back the result.
+APPROVAL_TOOLS = {"write_file", "edit_file", "multi_edit_file", "run_command", "run_in_terminal", "open_browser"}
+
+
+# Enough for coding. Used alone when the key allows few tokens per minute, because the list is sent every time
+CORE_TOOLS = {"read_file", "write_file", "edit_file", "search_code", "list_directory", "run_command", "run_in_terminal", "ask_user"}
+
+
+def _log_line(tool: str, args: dict, result: str) -> str:
+    target = next((str(args[k]) for k in ("file_path", "command", "query", "path", "url", "symbol", "title") if args.get(k)), "")
+    exit_code = re.search(r"\[Exit code: -?\d+\]", result)
+    outcome = exit_code.group() if exit_code else result.split("\n")[0][:80]
+    return f"{tool} {target[:100]}: {outcome}"
+
+
+def _stopped_text(reason: str, log: list) -> str:
+    done = [line for line in log if not line.startswith(("read_file", "search", "list_directory", "find_symbol"))]
+    steps = "\n".join(f"- {line}" for line in done[-15:]) or "- No files were changed."
+    return f"{reason} Done so far:\n{steps}\n\nWrite \"continue\" to go on from here."
+
+
+async def _agent_steps(
     instruction: str,
     context: str,
     file_path: str,
     root_path: str,
     conversation: List[dict] = None,
     images: List[str] = None,
-    max_iterations: int = 20,
-    api_key: str = None,
+    max_iterations: int = 40,
 ) -> AsyncGenerator[dict, None]:
     """
     Run the agentic loop. Yields step events as dicts:
@@ -699,7 +636,8 @@ async def run_agent_loop(
     
     # Add RAG context
     try:
-        rag_results = query_relevant_fix(instruction, n_results=2)
+        # The first call loads a large model: start without these notes rather than keep the user waiting
+        rag_results = await asyncio.wait_for(asyncio.to_thread(query_relevant_fix, instruction, n_results=2), 6)
         if rag_results:
             rag_context = "\n".join([r["document"][:300] for r in rag_results])
             user_msg += f"\n\n[Related documentation]:\n{rag_context}"
@@ -720,44 +658,62 @@ async def run_agent_loop(
         messages.append({"role": "user", "content": content})
     else:
         messages.append({"role": "user", "content": user_msg})
-    
+    task = len(messages) - 1  # where the user's request is
+    request = messages[task]
+    log = []  # one line for every finished step
+    calls_seen = {}
+
     yield {"type": "thinking", "content": "Understanding your request..."}
     
-    for iteration in range(max_iterations):
+    iteration = -1
+    bad_answers = 0  # in a row: malformed, empty or cut off
+    model = current_provider().vision_model if images else current_provider().model
+    while True:
+        iteration += 1
+        if iteration and iteration % max_iterations == 0:
+            question_id = f"continue-{iteration}"
+            open_request(question_id)
+            yield {"type": "needs_confirm", "tool": "ask_user", "id": question_id, "args": {
+                "question": f"I have done {iteration} steps and I am not finished yet. Should I continue?"}}
+            go_on, note = await wait_for_answer(question_id)
+            if not go_on:
+                yield {"type": "message", "content": _stopped_text("You chose to stop here.", log)}
+                return
+            if note:
+                messages.append({"role": "user", "content": note})
+
+        limit = token_limit(model)
+        small = bool(limit and limit < 15000)
+        tools = [t for t in AGENT_TOOLS if not small or t["function"]["name"] in CORE_TOOLS]
+        result_chars = 4000 if small else 12000
+        # Leave part of the limit for the answer, which can contain a whole file
+        fit_history(messages, task, log, (limit * 6 // 10 if limit else 60000) - estimate_tokens(tools))
+        task = next(i for i, m in enumerate(messages) if m is request)
+
+        notes = asyncio.Queue()
+        answer = asyncio.create_task(ai_tool_complete(
+            messages=messages, tools=tools, max_tokens=8192, temperature=0.1, on_wait=notes.put_nowait))
         try:
-            response = await groq_tool_complete(
-                messages=messages,
-                tools=AGENT_TOOLS,
-                max_tokens=8192,
-                temperature=0.1,
-                api_key=api_key,
-            )
+            while not answer.done():
+                await asyncio.wait({answer}, timeout=0.3)
+                while not notes.empty():
+                    yield {"type": "thinking", "content": notes.get_nowait()}
+            response = answer.result()
         except Exception as e:
             err_str = str(e)
-            if "tool call validation failed" in err_str or "attempted to call tool" in err_str or "tool_use_failed" in err_str or "Failed to call a function" in err_str:
-                yield {"type": "thinking", "content": "Recovering from formatting error, retrying..."}
-                
-                # Append a strict reminder to the messages history before retrying
-                messages.append({
-                    "role": "user", 
-                    "content": "SYSTEM ALERT: Your previous generation failed because you output raw XML `<function>` tags or malformed tool calls. You MUST use the native JSON function calling schema. Do NOT type `<function>` manually."
-                })
-                
-                try:
-                    response = await groq_tool_complete(
-                        messages=messages,
-                        tools=AGENT_TOOLS,
-                        max_tokens=8192,
-                        temperature=0.1,
-                        api_key=api_key,
-                    )
-                except Exception as e2:
-                    yield {"type": "error", "content": f"Groq API fallback error: {str(e2)}"}
-                    return
-            else:
-                yield {"type": "error", "content": f"Groq API error: {err_str}"}
-                return
-        
+            malformed = any(t in err_str for t in ("tool call validation failed", "attempted to call tool", "tool_use_failed", "Failed to call a function"))
+            bad_answers += 1
+            if malformed and bad_answers <= 3:
+                yield {"type": "thinking", "content": "The AI made a formatting mistake. Trying again..."}
+                messages.append({"role": "user", "content": "Your last tool call was not valid. Use the tool calling format, with a tool name from the list and valid JSON. If the content was long, write it in smaller parts."})
+                continue
+            # Kept in the conversation, so "continue" picks up from here
+            yield {"type": "message", "content": _stopped_text("The task is not finished.", log)}
+            yield {"type": "error", "content": err_str if "rate limit" in err_str else f"AI error: {err_str}"}
+            return
+        finally:
+            answer.cancel()  # does nothing when it is finished; stops it when the user interrupts
+
         choice = response.choices[0] if response.choices else None
         if not choice:
             yield {"type": "error", "content": "No response from AI model"}
@@ -767,6 +723,7 @@ async def run_agent_loop(
         
         # If the model wants to call tools
         if message.tool_calls:
+            bad_answers = 0
             # Add the assistant message to history
             messages.append({
                 "role": "assistant",
@@ -788,8 +745,15 @@ async def run_agent_loop(
                 tool_name = tc.function.name
                 try:
                     tool_args = json.loads(tc.function.arguments)
-                except json.JSONDecodeError:
-                    tool_args = {}
+                except (json.JSONDecodeError, TypeError):
+                    tool_args = None
+                if not isinstance(tool_args, dict):
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": "Error: the tool arguments were not valid JSON, or were cut off. Try again, and write long content in smaller parts.",
+                    })
+                    continue
                 
                 yield {
                     "type": "tool_call",
@@ -803,120 +767,76 @@ async def run_agent_loop(
                 result = ""
                 
                 if tool_name == "read_file":
-                    result = execute_read_file(tool_args, root_path)
+                    result = await asyncio.to_thread(execute_read_file, tool_args, root_path, result_chars)
                     
                 elif tool_name == "search_code":
-                    result = execute_search_code(tool_args, root_path)
+                    result = await asyncio.to_thread(execute_search_code, tool_args, root_path)
                     
                 elif tool_name == "list_directory":
-                    result = execute_list_directory(tool_args, root_path)
+                    result = await asyncio.to_thread(execute_list_directory, tool_args, root_path)
                     
-                elif tool_name == "run_command":
-                    result = execute_run_command_local(tool_args, root_path)
-                    
-                elif tool_name == "run_in_terminal":
-                    # Forward to IDE's visible terminal
-                    yield {
-                        "type": "run_in_terminal",
-                        "command": tool_args.get("command", ""),
-                        "id": tc.id,
-                    }
-                    result = f"Command sent to IDE terminal: {tool_args.get('command', '')}"
-                    
-                elif tool_name == "debug_file":
-                    # Forward to IDE's debug panel
-                    yield {
-                        "type": "debug_file",
-                        "file_path": tool_args.get("file_path", ""),
-                        "id": tc.id,
-                    }
-                    result = f"Debug session launched for: {tool_args.get('file_path', '')}"
-                    
-                elif tool_name in ("write_file", "edit_file", "multi_edit_file"):
-                    import tempfile
-                    import json
-                    edit_file_path = os.path.join(tempfile.gettempdir(), f"aeres_edit_{tc.id}.json")
-                    try:
-                        with open(edit_file_path, "w", encoding="utf-8") as f:
-                            json.dump({
-                                "status": "pending",
-                                "tool": tool_name,
-                                "args": tool_args,
-                                "result": None
-                            }, f)
-                    except Exception:
-                        pass
-                    
+                elif tool_name in APPROVAL_TOOLS:
+                    error = None
+                    if "file_path" in tool_args or tool_name in ("write_file", "edit_file", "multi_edit_file"):
+                        try:
+                            # The UI writes to exactly the path that was checked here
+                            tool_args["file_path"] = resolve_in_workspace(tool_args.get("file_path", ""), root_path)
+                        except PermissionError as e:
+                            error = f"Error: {e}"
+                    if tool_name == "run_command":
+                        try:
+                            tool_args["cwd"] = resolve_in_workspace(tool_args.get("cwd", ""), root_path)
+                        except PermissionError as e:
+                            error = f"Error: {e}"
+                    if tool_name == "open_browser" and not str(tool_args.get("url", "")).startswith(("http://", "https://")):
+                        error = "Error: only http and https addresses can be opened"
+
+                    if error:
+                        result = error
+                    else:
+                        open_request(tc.id)
+                        yield {
+                            "type": "needs_confirm",
+                            "tool": tool_name,
+                            "args": tool_args,
+                            "id": tc.id,
+                            "iteration": iteration + 1,
+                        }
+                        approved, answer = await wait_for_answer(tc.id)
+                        if not approved:
+                            result = f"Not done: {answer or 'the user rejected this'}"
+                        elif tool_name == "run_command":
+                            result = await run_command(tool_args.get("command", ""), tool_args["cwd"])
+                        else:
+                            result = answer or "Done"
+
+                elif tool_name == "ask_user":
+                    open_request(tc.id)
                     yield {
                         "type": "needs_confirm",
-                        "tool": tool_name,
-                        "args": tool_args,
-                        "id": tc.id,
-                        "iteration": iteration + 1,
-                    }
-                    
-                    # Block and poll until status is no longer "pending"
-                    import time
-                    start_wait = time.time()
-                    status = "pending"
-                    final_result = None
-                    
-                    while status == "pending":
-                        await asyncio.sleep(0.5)
-                        try:
-                            if os.path.exists(edit_file_path):
-                                with open(edit_file_path, "r", encoding="utf-8") as f:
-                                    data = json.load(f)
-                                    status = data.get("status", "pending")
-                                    final_result = data.get("result")
-                            else:
-                                status = "rejected"
-                        except Exception:
-                            pass
-                            
-                        if time.time() - start_wait > 120:
-                            status = "rejected"
-                            final_result = "Timed out waiting for confirmation"
-                            break
-                            
-                    try:
-                        if os.path.exists(edit_file_path):
-                            os.remove(edit_file_path)
-                    except Exception:
-                        pass
-                        
-                    if status == "approved":
-                        result = final_result or f"File edit successfully applied: {tool_args.get('file_path', '')}"
-                    else:
-                        result = f"Edit rejected or failed: {final_result or 'User rejected the edit'}"
-                    
-                elif tool_name == "ask_user":
-                    yield {
-                        "type": "ask_user",
-                        "question": tool_args.get("question", ""),
+                        "tool": "ask_user",
+                        "args": {"question": tool_args.get("question", "")},
                         "id": tc.id,
                     }
-                    result = "Question sent to user. Waiting for response."
-                
+                    answered, answer = await wait_for_answer(tc.id)
+                    result = f"The user answered: {answer}" if answered else f"No answer: {answer or 'the user skipped the question'}"
+
                 elif tool_name == "read_url":
                     url = tool_args.get("url", "")
                     try:
-                        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 Aeres/1.0'})
-                        with urllib.request.urlopen(req, timeout=10) as response:
-                            html = response.read().decode('utf-8')
-                            # Simple HTML tag stripping
-                            text = re.sub(r'<style.*?</style>', '', html, flags=re.DOTALL | re.IGNORECASE)
-                            text = re.sub(r'<script.*?</script>', '', text, flags=re.DOTALL | re.IGNORECASE)
-                            text = re.sub(r'<[^>]+>', ' ', text)
-                            text = re.sub(r'\s+', ' ', text).strip()
-                            result = text[:5000] # Return up to 5000 chars of text
+                        html = await asyncio.to_thread(fetch_public_url, url)
+                        # Simple HTML tag stripping
+                        text = re.sub(r'<style.*?</style>', '', html, flags=re.DOTALL | re.IGNORECASE)
+                        text = re.sub(r'<script.*?</script>', '', text, flags=re.DOTALL | re.IGNORECASE)
+                        text = re.sub(r'<[^>]+>', ' ', text)
+                        result = re.sub(r'\s+', ' ', text).strip()[:5000]
                     except Exception as e:
                         result = f"Failed to fetch URL {url}: {str(e)}"
                 
                 elif tool_name == "semantic_search":
                     query = tool_args.get("query", "")
                     try:
-                        results = query_relevant_fix(query, n_results=5)
+                        results = await asyncio.to_thread(query_relevant_fix, query, n_results=5)
                         if results:
                             lines = []
                             for idx, r in enumerate(results):
@@ -929,11 +849,11 @@ async def run_agent_loop(
                 
                 elif tool_name == "search_web":
                     query = tool_args.get("query", "")
-                    result = execute_search_web(query)
+                    result = await asyncio.to_thread(execute_search_web, query)
                 
                 elif tool_name == "find_symbol":
                     symbol = tool_args.get("symbol", "")
-                    result = execute_find_symbol(symbol, root_path)
+                    result = await asyncio.to_thread(execute_find_symbol, symbol, root_path)
                 
                 elif tool_name == "create_plan":
                     title = tool_args.get("title", "plan")
@@ -988,26 +908,21 @@ async def run_agent_loop(
                     }
                     result = f"Context note '{topic}' saved to {ctx_path}"
                 
-                elif tool_name == "open_browser":
-                    url = tool_args.get("url", "")
-                    reason = tool_args.get("reason", "")
-                    yield {
-                        "type": "open_browser",
-                        "url": url,
-                        "reason": reason,
-                        "id": tc.id,
-                    }
-                    result = f"Browser opened: {url}"
-                    
                 else:
                     result = f"Unknown tool: {tool_name}"
                 
                 # Smart result truncation to keep loop fast & accurate
-                if len(result) > 4000:
-                    truncated_result = result[:4000] + "\n\n[Warning: Tool output truncated. Use more specific filters or target lines to view additional data.]"
+                if len(result) > result_chars + 500:
+                    truncated_result = result[:result_chars] + "\n\n[Warning: Tool output truncated. Use more specific filters or target lines to view additional data.]"
                 else:
                     truncated_result = result
                 
+                log.append(_log_line(tool_name, tool_args, result))
+                same = (tool_name, tc.function.arguments, result)
+                calls_seen[same] = calls_seen.get(same, 0) + 1
+                if calls_seen[same] >= 3:
+                    truncated_result += "\n[You already did exactly this with the same result. Do something different, or finish with a summary.]"
+
                 # Yield the result
                 yield {
                     "type": "tool_result",
@@ -1024,10 +939,18 @@ async def run_agent_loop(
                 })
         
         else:
-            # Model returned a final text response — we're done
-            final = message.content or ""
-            yield {"type": "message", "content": final}
-            return
-    
-    # If we hit max iterations
-    yield {"type": "message", "content": "I've reached the maximum number of steps. Here's what I've done so far — you can ask me to continue if needed."}
+            final = (message.content or "").strip()
+            cut_off = getattr(choice, "finish_reason", None) == "length"
+            if final and not cut_off:
+                yield {"type": "message", "content": final}
+                return
+            # Nothing was done in this step: ask again instead of stopping without a word
+            bad_answers += 1
+            if bad_answers > 3:
+                yield {"type": "message", "content": _stopped_text("The task is not finished.", log)}
+                yield {"type": "error", "content": "The AI gave no usable answer several times. Try again, or ask for a smaller part of the work."}
+                return
+            yield {"type": "thinking", "content": "The answer was cut off. Continuing in smaller parts..." if cut_off else "The AI gave an empty answer. Trying again..."}
+            if final:
+                messages.append({"role": "assistant", "content": final[:1000]})
+            messages.append({"role": "user", "content": "Your answer was cut off or empty. Continue the task with one small step, or give the final summary if everything is done."})

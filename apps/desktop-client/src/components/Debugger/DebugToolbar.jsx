@@ -68,7 +68,7 @@ export default function DebugToolbar() {
 
       {/* Debug state indicator */}
       {debugState && debugState !== 'idle' && (
-        <div className="ml-1 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border border-[#454545] text-slate-400">
+        <div className="ml-1 px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider border border-[#454545] text-slate-400">
           {debugState}
         </div>
       )}

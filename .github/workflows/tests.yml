@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/python-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/python-backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m pytest tests -q
+
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test --workspace=aeres-desktop-client
+      - run: npm run build:ui --workspace=aeres-desktop-client
+      - run: npm run build:web
+      # Tauri needs this folder to exist, even though the backend is not built here
+      - shell: bash
+        run: mkdir -p apps/desktop-client/src-tauri/resources/backend && touch apps/desktop-client/src-tauri/resources/backend/.gitkeep
+      - run: cargo test --lib --locked
+        working-directory: apps/desktop-client/src-tauri

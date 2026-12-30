@@ -102,5 +102,6 @@ sizes.txt
 test_syntax.py
 test.html
 test_live.html
-test_*.py
+/test_*.py
 test_*.html
+ISSUES.md

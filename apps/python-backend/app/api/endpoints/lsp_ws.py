@@ -3,6 +3,8 @@ import json
 import asyncio
 import os
 import subprocess
+import sys
+from pathlib import Path
 
 try:
     import jedi
@@ -10,14 +12,36 @@ try:
 except ImportError:
     JEDI_AVAILABLE = False
 
+from app.core.access import accept_websocket
+
 router = APIRouter()
 
+def typescript_server():
+    """The JS/TS language server that comes with the app: (command, start options).
+
+    It needs Node.js, but no internet. TypeScript is always our own copy: the one inside
+    the opened project is that project's code and must not run just because a file is open.
+    """
+    if getattr(sys, "frozen", False):
+        packages = Path(sys.executable).parent / "lsp"
+    else:
+        packages = Path(__file__).resolve().parents[5] / "node_modules"
+    server = packages / "typescript-language-server" / "lib" / "cli.mjs"
+    if not server.is_file():
+        return None, None
+    options = {"tsserver": {"path": str(packages / "typescript" / "lib" / "tsserver.js")},
+               "disableAutomaticTypingAcquisition": True}
+    return f'node "{server}" --stdio', options
+
+
 class LSPClient:
-    def __init__(self, cmd: str):
+    def __init__(self, cmd: str, options: dict | None = None):
         self.cmd = cmd
+        self.options = options
         self.proc = None
         self.req_id = 1
         self.pending = {}
+        self.versions = {}  # file uri -> version last sent
         self.initialized = False
         
     async def start(self):
@@ -30,7 +54,7 @@ class LSPClient:
             shell=True,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
         )
         
@@ -39,11 +63,22 @@ class LSPClient:
         await self.send_request("initialize", {
             "processId": os.getpid(),
             "rootUri": None,
-            "capabilities": {}
+            "capabilities": {},
+            "initializationOptions": self.options or {}
         })
+        await self.send_notification("initialized", {})
         self.initialized = True
         
     def _read_thread(self):
+        self._read_messages()
+        # The server stopped (or is not installed): do not leave anyone waiting
+        if lsp_clients.get(self.cmd) is self:
+            lsp_clients.pop(self.cmd)
+        for fut, loop in list(self.pending.values()):
+            loop.call_soon_threadsafe(lambda f=fut: f.done() or f.set_exception(ConnectionError("language server stopped")))
+        self.pending.clear()
+
+    def _read_messages(self):
         while True:
             try:
                 headers = {}
@@ -63,7 +98,7 @@ class LSPClient:
                 
                 if "id" in msg and msg["id"] in self.pending:
                     fut, loop = self.pending.pop(msg["id"])
-                    loop.call_soon_threadsafe(fut.set_result, msg)
+                    loop.call_soon_threadsafe(lambda f=fut, m=msg: f.done() or f.set_result(m))
             except Exception:
                 break
                 
@@ -103,9 +138,9 @@ class LSPClient:
 lsp_clients = {}
 
 async def get_lsp_client(file_path: str):
-    cmd = None
+    cmd = options = None
     if file_path.endswith((".js", ".jsx", ".ts", ".tsx")):
-        cmd = "npx.cmd --yes typescript-language-server --stdio" if os.name == 'nt' else "npx --yes typescript-language-server --stdio"
+        cmd, options = typescript_server()
     elif file_path.endswith(".go"):
         cmd = "gopls"
     elif file_path.endswith(".rs"):
@@ -113,162 +148,119 @@ async def get_lsp_client(file_path: str):
     elif file_path.endswith((".c", ".cpp", ".cc", ".h", ".hpp")):
         cmd = "clangd"
     
-    # Custom LSP fallback via .aeres/lsp.json
-    if not cmd:
-        workspace_dir = os.path.dirname(file_path)
-        while workspace_dir and workspace_dir != os.path.dirname(workspace_dir):
-            lsp_config = os.path.join(workspace_dir, ".aeres", "lsp.json")
-            if os.path.exists(lsp_config):
-                try:
-                    with open(lsp_config, 'r') as f:
-                        config = json.load(f)
-                        ext = "." + file_path.split(".")[-1]
-                        if ext in config:
-                            cmd = config[ext]
-                except: pass
-                break
-            workspace_dir = os.path.dirname(workspace_dir)
-
+    # Commands are never read from the project itself: opening a folder must not run its code
     if not cmd:
         return None
         
     if cmd not in lsp_clients:
-        client = LSPClient(cmd)
+        client = LSPClient(cmd, options)
         lsp_clients[cmd] = client
         try:
-            await client.start()
+            await asyncio.wait_for(client.start(), timeout=60)
         except Exception as e:
             print(f"Failed to start LSP {cmd}: {e}")
+            lsp_clients.pop(cmd, None)  # try again next time
             return None
             
     return lsp_clients[cmd]
 
-@router.on_event("startup")
-async def startup_event():
-    # We will spawn LSPs lazily when files are opened
-    pass
+LANGUAGE_IDS = {".js": "javascript", ".jsx": "javascriptreact", ".ts": "typescript", ".tsx": "typescriptreact",
+                ".go": "go", ".rs": "rust", ".c": "c"}
+
+
+def _python_answer(kind: str, msg: dict) -> dict:
+    """Answer for a Python file. Jedi is slow, so call this in a thread."""
+    path = msg.get("path", "")
+    root = msg.get("root") or os.path.dirname(path)
+    # Packages installed in the project's own virtual environment
+    packages = [str(p) for v in (".venv", "venv") for p in [Path(root, v, "Lib", "site-packages")] if p.is_dir()]
+    project = jedi.Project(root, added_sys_path=packages)
+    script = jedi.Script(code=msg.get("content", ""), path=path, project=project)
+    line, column = msg.get("line", 1), max(0, msg.get("column", 1) - 1)
+    if kind == "completion":
+        found = script.complete(line, column)[:200]
+        return {"completions": [
+            {"label": c.name, "kind": c.type, "detail": c.description, "insertText": c.name} for c in found
+        ]}
+    if kind == "hover":
+        names = script.help(line, column)
+        text = names[0].docstring() if names else ""
+        return {"hover": f"```python\n{text[:3000]}\n```" if text else ""}
+    names = script.goto(line, column, follow_imports=True)
+    return {"locations": [
+        {"path": str(n.module_path), "line": n.line, "column": n.column + 1} for n in names if n.module_path and n.line
+    ]}
+
+
+def _hover_text(contents) -> str:
+    if isinstance(contents, list):
+        return "\n\n".join(_hover_text(c) for c in contents)
+    return contents.get("value", "") if isinstance(contents, dict) else str(contents or "")
+
+
+def _uri_to_path(uri: str) -> str:
+    from urllib.parse import unquote, urlparse
+    from urllib.request import url2pathname
+    return url2pathname(unquote(urlparse(uri).path)) if uri.startswith("file:") else ""
+
+
+async def _server_answer(kind: str, msg: dict) -> dict:
+    """Answer from a language server, when one is installed for this kind of file."""
+    path = msg.get("path", "")
+    client = await get_lsp_client(path)
+    if not client or not client.proc:
+        return {}
+    uri = Path(path).as_uri()
+    version = client.versions[uri] = client.versions.get(uri, 0) + 1
+    if version == 1:
+        extension = os.path.splitext(path)[1].lower()
+        await client.send_notification("textDocument/didOpen", {"textDocument": {
+            "uri": uri, "languageId": LANGUAGE_IDS.get(extension, "cpp"), "version": version, "text": msg.get("content", "")}})
+    else:
+        await client.send_notification("textDocument/didChange", {
+            "textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": msg.get("content", "")}]})
+
+    response = await asyncio.wait_for(client.send_request(f"textDocument/{kind}", {
+        "textDocument": {"uri": uri},
+        "position": {"line": msg.get("line", 1) - 1, "character": msg.get("column", 1) - 1},
+    }), timeout=4)
+    result = response.get("result")
+    if not result:
+        return {}
+    if kind == "completion":
+        items = result.get("items", []) if isinstance(result, dict) else result
+        return {"completions": [{
+            "label": i.get("label"), "kind": "function" if i.get("kind") in (2, 3) else "variable",
+            "detail": i.get("detail", ""), "insertText": i.get("insertText") or i.get("label"),
+        } for i in items[:200]]}
+    if kind == "hover":
+        return {"hover": _hover_text(result.get("contents"))}
+    locations = []
+    for item in result if isinstance(result, list) else [result]:
+        start = (item.get("range") or item.get("targetSelectionRange"))["start"]
+        locations.append({"path": _uri_to_path(item.get("uri") or item.get("targetUri", "")),
+                          "line": start["line"] + 1, "column": start["character"] + 1})
+    return {"locations": locations}
+
 
 @router.websocket("/ws")
 async def lsp_websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    
+    """Messages: {type: completion | hover | definition, id, path, root, content, line, column}"""
+    if not await accept_websocket(websocket):
+        return
     try:
         while True:
-            data = await websocket.receive_text()
-            msg = json.loads(data)
-            
-            req_type = msg.get("type")
-            req_id = msg.get("id")
-            file_path = msg.get("path", "")
-            content = msg.get("content", "")
-            line = msg.get("line", 1)
-            column = msg.get("column", 1)
-            
-            # Map paths to URIs for LSP
-            file_uri = f"file:///{file_path.replace(os.sep, '/')}"
-            
-            if req_type == "completion":
-                completions = []
-                
-                # Use Jedi for Python files if available
-                if file_path.endswith(".py") and JEDI_AVAILABLE:
-                    try:
-                        script = jedi.Script(code=content, path=file_path)
-                        jedi_completions = script.complete(line, max(0, column - 1))
-                        for c in jedi_completions:
-                            completions.append({
-                                "label": c.name,
-                                "kind": c.type,
-                                "detail": c.description,
-                                "insertText": c.name
-                            })
-                    except Exception as e:
-                        print(f"Jedi Error: {e}")
-                
-                else:
-                    client = await get_lsp_client(file_path)
-                    if client and client.proc:
-                        try:
-                            # Sync document state
-                            lang_id = file_path.split(".")[-1]
-                            if lang_id in ("js", "jsx"): lang_id = "javascript"
-                            elif lang_id in ("ts", "tsx"): lang_id = "typescript"
-                            
-                            await client.send_notification("textDocument/didOpen", {
-                                "textDocument": {
-                                    "uri": file_uri,
-                                    "languageId": lang_id,
-                                    "version": 1,
-                                    "text": content
-                                }
-                            })
-                            # Request completions
-                            res = await asyncio.wait_for(client.send_request("textDocument/completion", {
-                                "textDocument": {"uri": file_uri},
-                                "position": {"line": line - 1, "character": column - 1}
-                            }), timeout=2.0)
-                            
-                            items = res.get("result", [])
-                            if isinstance(items, dict) and "items" in items:
-                                items = items["items"]
-                                
-                            for item in items[:50]: # Limit to 50 for performance
-                                kind_val = item.get("kind", 1)
-                                kind_str = "function" if kind_val in (2, 3) else "variable"
-                                completions.append({
-                                    "label": item.get("label"),
-                                    "kind": kind_str,
-                                    "detail": item.get("detail", ""),
-                                    "insertText": item.get("insertText") or item.get("label")
-                                })
-                        except Exception as e:
-                            print(f"LSP Error: {e}")
-                
-                await websocket.send_text(json.dumps({
-                    "type": "completion_result",
-                    "id": req_id,
-                    "completions": completions
-                }))
-                
-            elif req_type == "hover":
-                hover_text = ""
-                if file_path.endswith(".py") and JEDI_AVAILABLE:
-                    try:
-                        script = jedi.Script(code=content, path=file_path)
-                        hover_res = script.infer(line, max(0, column - 1))
-                        if hover_res:
-                            hover_text = hover_res[0].description
-                    except Exception:
-                        pass
-                
-                else:
-                    client = await get_lsp_client(file_path)
-                    if client and client.proc:
-                        try:
-                            res = await asyncio.wait_for(client.send_request("textDocument/hover", {
-                                "textDocument": {"uri": file_uri},
-                                "position": {"line": line - 1, "character": column - 1}
-                            }), timeout=2.0)
-                            
-                            hover_obj = res.get("result")
-                            if hover_obj and "contents" in hover_obj:
-                                contents = hover_obj["contents"]
-                                if isinstance(contents, dict) and "value" in contents:
-                                    hover_text = contents["value"]
-                                elif isinstance(contents, str):
-                                    hover_text = contents
-                                elif isinstance(contents, list):
-                                    hover_text = "\n".join([c.get("value", "") if isinstance(c, dict) else c for c in contents])
-                        except Exception as e:
-                            pass
-                
-                await websocket.send_text(json.dumps({
-                    "type": "hover_result",
-                    "id": req_id,
-                    "hover": hover_text
-                }))
-                
+            msg = json.loads(await websocket.receive_text())
+            kind = msg.get("type")
+            answer = {}
+            if kind in ("completion", "hover", "definition"):
+                try:
+                    if msg.get("path", "").lower().endswith(".py"):
+                        answer = await asyncio.to_thread(_python_answer, kind, msg) if JEDI_AVAILABLE else {}
+                    else:
+                        answer = await _server_answer(kind, msg)
+                except Exception as e:
+                    print(f"[lsp] {kind} failed: {e!r}")
+            await websocket.send_text(json.dumps({**answer, "type": f"{kind}_result", "id": msg.get("id")}))
     except WebSocketDisconnect:
         pass
-    except Exception as e:
-        print(f"LSP WS Error: {e}")

@@ -66,18 +66,9 @@ body {
   margin-top: 4px;
 }
 
-.aeres-mutation-gutter {
-  background: #f59e0b; /* amber-500 */
-  width: 8px !important;
-  height: 8px !important;
-  border-radius: 50%;
-  margin-left: 5px;
-  margin-top: 5px;
-}
-
 /* Temporal Lens Pill - Muted Badges far right */
 .aeres-temporal-lens {
-  @apply px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-tight opacity-80;
+  @apply px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-tight opacity-80;
 }
 
 .lens-green { @apply bg-emerald-500/10 text-emerald-400 border border-emerald-500/20; }
@@ -224,7 +215,7 @@ body,
   font-weight: 800 !important;
   text-transform: uppercase !important;
   letter-spacing: 0.06em !important;
-  font-size: 11px !important;
+  font-size: 12px !important;
 }
 
 .theme-cutie-dark .h-9, .theme-cutie-dark .h-8 {
@@ -252,7 +243,7 @@ body,
   border-radius: 8px 8px 0 0 !important;
   font-family: 'Fredoka', sans-serif !important;
   font-weight: 700 !important;
-  font-size: 11px !important;
+  font-size: 12px !important;
   padding: 4px 14px !important;
   margin-top: 3px !important;
   transition: all 0.15s ease;

@@ -1,0 +1,130 @@
+import subprocess
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.server import app
+
+client = TestClient(app)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    git(tmp_path, "init")
+    git(tmp_path, "config", "user.name", "Test")
+    git(tmp_path, "config", "user.email", "test@example.com")
+    yield tmp_path
+
+
+def git(root, *args):
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+
+
+def post(root, action, **body):
+    r = client.post(f"/api/git/{action}", json={"path": str(root), **body})
+    assert r.status_code == 200, r.text
+    assert r.json().get("success"), r.text
+    return r.json()
+
+
+def staged(root):
+    return git(root, "-c", "core.quotepath=off", "diff", "--cached", "--name-only").split("\n")[:-1]
+
+
+def test_names_with_spaces_and_first_commit(repo):
+    for name in ("my file.txt", "naïve.txt", "[a].txt"):
+        (repo / name).write_text("x")
+    names = str(client.get("/api/git/status", params={"path": str(repo)}).json())
+    assert "my file.txt" in names and "naïve.txt" in names
+
+    post(repo, "stage", files=["my file.txt", "[a].txt"])
+    assert staged(repo) == ["[a].txt", "my file.txt"]
+    post(repo, "unstage", files=["[a].txt"])
+    assert staged(repo) == ["my file.txt"]
+    assert (repo / "[a].txt").exists()
+
+    post(repo, "commit", message='say "hi" & more')
+    assert git(repo, "log", "--format=%s").strip() == 'say "hi" & more'
+
+
+def test_amend(repo):
+    (repo / "a.txt").write_text("a")
+    post(repo, "stage", files=["a.txt"])
+    post(repo, "commit", message="first")
+    post(repo, "commit", message="better text", amend=True)
+    (repo / "b.txt").write_text("b")
+    post(repo, "stage", files=["b.txt"])
+    post(repo, "commit", message="", amend=True)
+    assert git(repo, "log", "--format=%s").split("\n")[:-1] == ["better text"]
+    assert git(repo, "ls-files").split() == ["a.txt", "b.txt"]
+
+
+def test_upload_check_finds_secrets(repo):
+    (repo / ".env").write_text("KEY=1")
+    (repo / "node_modules").mkdir()
+    (repo / "node_modules" / "a.js").write_text("1")
+    (repo / "main.py").write_text("1")
+    check = client.get("/api/git/upload_check", params={"path": str(repo)}).json()
+    assert ".env" in str(check["secrets"]) and "node_modules" in str(check["bulky"])
+    post(repo, "add_ignores")
+    check = client.get("/api/git/upload_check", params={"path": str(repo)}).json()
+    assert check["secrets"] == [] and check["bulky"] == []
+
+
+@pytest.fixture
+def conflict(repo):
+    (repo / "a.txt").write_text("base\n")
+    (repo / "gone.txt").write_text("base\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "base")
+    main = git(repo, "branch", "--show-current").strip()
+    git(repo, "checkout", "-b", "other")
+    (repo / "a.txt").write_text("incoming\n")
+    git(repo, "rm", "-q", "gone.txt")
+    git(repo, "commit", "-am", "other")
+    git(repo, "checkout", main)
+    (repo / "a.txt").write_text("current\n")
+    (repo / "gone.txt").write_text("changed\n")
+    git(repo, "commit", "-am", "main")
+    subprocess.run(["git", "merge", "other"], cwd=repo, capture_output=True)
+    return repo
+
+
+def status(root):
+    return client.get("/api/git/status", params={"path": str(root)}).json()
+
+
+def test_conflicts_are_resolved_and_the_merge_is_finished(conflict):
+    before = status(conflict)
+    assert before["merging"] and {f["x"] + f["y"] for f in before["files"]} == {"UU", "UD"}
+    r = client.post("/api/git/resolve", json={"path": str(conflict), "file": "a.txt", "side": "done"}).json()
+    assert not r["success"] and "still has conflicts" in r["error"]
+    post(conflict, "resolve", file="a.txt", side="theirs")
+    post(conflict, "resolve", file="gone.txt", side="theirs")
+    assert (conflict / "a.txt").read_text() == "incoming\n" and not (conflict / "gone.txt").exists()
+    post(conflict, "commit", message="merged")
+    after = status(conflict)
+    assert not after["merging"] and after["files"] == []
+
+
+def test_merge_can_be_cancelled(conflict):
+    post(conflict, "merge_abort")
+    assert not status(conflict)["merging"] and (conflict / "a.txt").read_text() == "current\n"
+
+
+def test_not_a_repository_gives_the_message_of_git(tmp_path):
+    r = client.get("/api/git/status", params={"path": str(tmp_path)})
+    assert r.status_code == 400 and "not a git repository" in r.json()["detail"]
+
+
+def test_login_with_special_characters_reaches_git_unchanged(repo):
+    """Git's own "credential fill" asks the helper in the same way as push does."""
+    from app.api.endpoints.git import _LOGIN_HELPER
+    token = """a'b"c$(touch hacked)`x`;\\n%s"""
+    import os
+    out = subprocess.run(
+        ["git", "-c", "credential.helper=", "-c", f"credential.helper={_LOGIN_HELPER}", "credential", "fill"],
+        cwd=repo, input="protocol=https\nhost=example.com\n\n", capture_output=True, text=True,
+        env={**os.environ, "AERES_GIT_USER": "me", "AERES_GIT_TOKEN": token, "GIT_TERMINAL_PROMPT": "0"},
+    ).stdout
+    assert f"password={token}" in out.splitlines() and not (repo / "hacked").exists()

@@ -93,7 +93,7 @@ export default function Dashboard() {
           <div className="p-8 bg-[#13141f]">
             <h2 className="font-display text-xl font-black text-white mb-2">Download Aeres Desktop</h2>
             <p className="text-white/60 text-xs font-semibold leading-relaxed mb-6 font-sans">
-              Choose your operating system architecture bundle below. Run the compiled asset to spin up your local multi-agent workspace.
+              Download the Windows installer below and run it to set up Aeres IDE.
             </p>
 
             {/* SmartDownload button - now perfectly styled without nested layout double border bug */}

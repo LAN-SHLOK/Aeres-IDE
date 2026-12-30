@@ -1,6 +1,8 @@
 import { useCallback, useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { deletePath, moveTabs, reloadChangedTabs } from '../../utils/fileActions.js'
 import { useStore } from '../../store.js'
+import { openLiveServer, openTerminal } from '../../utils/terminalActions.js'
 import { detectLanguage } from '../../utils/langDetect.js'
 import { openFolderAndResetTerminals } from '../../utils/workspaceActions.js'
 import { getFileIcon } from '../../utils/getFileIcon.jsx'
@@ -27,7 +29,7 @@ function InlineInputRow({ depth, type, value, onChange, onKeyDown, onBlur }) {
         onChange={onChange}
         onKeyDown={onKeyDown}
         onBlur={onBlur}
-        className="flex-1 bg-transparent text-[11px] text-white border-none outline-none p-0 m-0"
+        className="flex-1 bg-transparent text-[12px] text-white border-none outline-none p-0 m-0"
         placeholder={type === 'dir' ? 'New folder...' : 'New file...'}
       />
     </div>
@@ -41,9 +43,9 @@ function ConfirmDeleteModal({ node, onConfirm, onCancel }) {
         <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-red-500/20 text-red-500 mb-4">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
         </div>
-        <h3 className="text-sm font-extrabold uppercase tracking-wider text-red-400 mb-2">Delete Permanently?</h3>
+        <h3 className="text-sm font-extrabold uppercase tracking-wider text-red-400 mb-2">Move to Recycle Bin?</h3>
         <p className="text-xs text-slate-400 mb-6 leading-relaxed">
-          Are you absolutely sure you want to permanently delete <strong className="text-white font-mono break-all">{node.name}</strong>? This action is irreversible.
+          <strong className="text-white font-mono break-all">{node.name}</strong> will be moved to the Recycle Bin. You can restore it from there.
         </p>
         <div className="flex gap-3 justify-center">
           <button
@@ -116,7 +118,7 @@ function TreeRow({
   return (
     <>
       <div
-        className={`group flex cursor-pointer items-center justify-between gap-1.5 px-3 py-[2px] text-[11px] transition-colors select-none ${
+        className={`group flex cursor-pointer items-center justify-between gap-1.5 px-3 py-[2px] text-[12px] transition-colors select-none ${
           isSelected 
             ? 'bg-[#094771] text-white font-semibold' 
             : 'hover:bg-[#2a2d2e] text-[#cccccc]'
@@ -147,7 +149,7 @@ function TreeRow({
                 {open ? <FolderOpen size={14} /> : <Folder size={14} />}
               </span>
             ) : theme === 'cyberpunk' ? (
-              <span className="shrink-0 text-[#ff007f] font-black font-mono text-[10px] w-4 h-4 inline-flex items-center justify-center" style={{ textShadow: `0 0 5px #ff007f` }}>{open ? '[-]' : '[+]'}</span>
+              <span className="shrink-0 text-[#ff007f] font-black font-mono text-[11px] w-4 h-4 inline-flex items-center justify-center" style={{ textShadow: `0 0 5px #ff007f` }}>{open ? '[-]' : '[+]'}</span>
             ) : (
               <span className="shrink-0 transition-transform duration-100" style={{ transform: open ? 'rotate(90deg)' : 'none' }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="opacity-60"><polyline points="9 18 15 12 9 6"/></svg>
@@ -189,7 +191,7 @@ function TreeRow({
         )}
 
         {!isDir && gitColor && (
-          <span className="text-[10px] font-bold opacity-80" style={{ color: gitColor }}>
+          <span className="text-[11px] font-bold opacity-80" style={{ color: gitColor }}>
             {gitFile.x === '?' ? 'U' : gitFile.x || gitFile.y}
           </span>
         )}
@@ -249,8 +251,6 @@ function FileContextMenu({
   toggleOpen
 }) {
   const rootPath = useStore((s) => s.rootPath)
-  const addTerminal = useStore((s) => s.addTerminal)
-  const setTerminalPanelOpen = useStore((s) => s.setTerminalPanelOpen)
   const comparePath = useStore((s) => s.comparePath)
   const setComparePath = useStore((s) => s.setComparePath)
   const openTab = useStore((s) => s.openTab)
@@ -263,32 +263,53 @@ function FileContextMenu({
 
   const handleOpenLiveServer = async () => {
     if (!window.electron) return
-    const { id } = await window.electron.terminal.create({ cwd: rootPath || undefined })
-    addTerminal({ id, name: `Server: ${node.name}` })
-    setTerminalPanelOpen(true)
-    useStore.setState({ activeTerminalId: id })
-    setTimeout(() => {
-      const isMac = window.electron.isMac
-      const cmd = isMac 
-        ? `npx -y live-server "${node.path}" || open "${node.path}"`
-        : `npx -y live-server "${node.path}"; if (!$?) { Invoke-Item "${node.path}" }`
-      window.electron.terminal.write(id, `${cmd}\r`)
-    }, 500)
+    openLiveServer(node.path, node.name)
     onClose()
   }
 
-  const handleReveal = async () => {
-    if (window.electron?.fs?.reveal) {
-      await window.electron.fs.reveal(node.path)
-    }
+  const failed = (err) => useStore.getState().showToast(err?.message || String(err), 'error')
+
+  const handleReveal = () => {
+    window.electron?.fs.reveal(node.path).catch(failed)
     onClose()
   }
 
   const handleOpenWithOther = () => {
-    if (window.electron?.fs?.openExternal) {
-      window.electron.fs.openExternal(`file://${node.path.replace(/\\/g, '/')}`)
-    }
+    window.electron?.fs.openWithDefault(node.path).catch(failed)
     onClose()
+  }
+
+  const fileClipboard = useStore((s) => s.fileClipboard)
+  const handleTake = (cut) => {
+    useStore.setState({ fileClipboard: { path: node.path, name: node.name, cut } })
+    onClose()
+  }
+
+  const handlePaste = async () => {
+    onClose()
+    const sep = node.path.includes('\\') ? '\\' : '/'
+    const folder = node.type === 'dir' ? node.path : node.path.slice(0, node.path.lastIndexOf(sep))
+    const { path, name, cut } = fileClipboard
+    const dot = name.lastIndexOf('.')
+    const [base, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+    try {
+      if (cut) {
+        const target = `${folder}${sep}${name}`
+        await window.electron.fs.rename(path, target)
+        moveTabs(path, target)
+        useStore.setState({ fileClipboard: null })
+      } else {
+        let target = `${folder}${sep}${name}`
+        for (let i = 1; await window.electron.fs.exists(target); i++) {
+          target = `${folder}${sep}${base} copy${i > 1 ? ` ${i}` : ''}${end}`
+        }
+        await window.electron.fs.copy(path, target)
+      }
+      toggleOpen(folder, true)
+      await refreshTree()
+    } catch (err) {
+      failed(err)
+    }
   }
 
   const handleSelectForCompare = () => {
@@ -302,17 +323,11 @@ function FileContextMenu({
       const original = await window.electron.fs.readFile(comparePath)
       const current = await window.electron.fs.readFile(node.path)
       
-      const lang = detectLanguage(node.name)
-      openTab({ path: node.path, name: `Compare: ${node.name}`, language: lang, content: current })
-      
-      setTimeout(() => {
-        useStore.setState({
-          originalCode: original,
-          fixedCode: current,
-          modernizeState: 'done',
-          sourceUrl: `Comparing: ${comparePath.split(/[/\\]/).pop()} ↔ ${node.name}`
-        })
-      }, 50)
+      const leftName = comparePath.split(/[/\\]/).pop()
+      openTab({
+        path: `compare:${comparePath}|${node.path}`, name: `${leftName} ↔ ${node.name}`, virtual: true, content: '',
+        language: detectLanguage(node.name), compare: { left: original, right: current, leftName: comparePath, rightName: node.path },
+      })
     } catch (err) {
       const store = useStore.getState();
       store.appendOutputLog('error', `Compare failed: ${err.message}`);
@@ -323,11 +338,8 @@ function FileContextMenu({
 
   const handleOpenInTerminal = async () => {
     if (!window.electron) return
-    const dir = node.type === 'dir' ? node.path : node.path.substring(0, node.path.lastIndexOf(/[/\\]/))
-    const { id } = await window.electron.terminal.create({ cwd: dir || undefined })
-    addTerminal({ id, name: `Terminal: ${node.name}` })
-    setTerminalPanelOpen(true)
-    useStore.setState({ activeTerminalId: id })
+    const slash = Math.max(node.path.lastIndexOf('/'), node.path.lastIndexOf('\\'))
+    openTerminal({ cwd: node.type === 'dir' ? node.path : node.path.slice(0, slash), name: node.name })
     onClose()
   }
 
@@ -377,16 +389,14 @@ function FileContextMenu({
         onContextMenu={(e) => { e.preventDefault(); onClose(); }} 
       />
       <div
-        className="fixed z-[999] w-56 bg-[#161622]/95 backdrop-blur-md border border-[#2b2b3a] rounded-lg shadow-2xl p-1 text-[11px] text-[#cccccc] font-medium select-none animate-in fade-in zoom-in-95 duration-100 max-h-[80vh] overflow-y-auto scrollbar-hide"
+        className="fixed z-[999] w-56 bg-[#161622]/95 backdrop-blur-md border border-[#2b2b3a] rounded-lg shadow-2xl p-1 text-[12px] text-[#cccccc] font-medium select-none animate-in fade-in zoom-in-95 duration-100 max-h-[80vh] overflow-y-auto scrollbar-hide"
         style={{ top: adjustedY, left: adjustedX }}
       >
         <button onClick={triggerCreateFile} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between font-semibold text-violet-400">
           <span>New File...</span>
-          <span className="text-[9px] opacity-40">Alt+N</span>
         </button>
         <button onClick={triggerCreateFolder} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between font-semibold text-violet-400">
           <span>New Folder...</span>
-          <span className="text-[9px] opacity-40">Alt+Shift+N</span>
         </button>
         
         <div className="my-1 border-t border-[#2b2b3a]/50" />
@@ -395,40 +405,26 @@ function FileContextMenu({
           <>
             <button onClick={handleOpenLiveServer} className="w-full text-left px-2.5 py-1.5 hover:bg-[#3b3b54] hover:text-white rounded transition-colors flex items-center justify-between">
               <span className="text-violet-400 font-bold">Open with Live Server</span>
-              <span className="text-[9px] opacity-40">Alt+L</span>
+              <span className="text-[11px] opacity-40">Alt+L</span>
             </button>
             <div className="my-1 border-t border-[#2b2b3a]/50" />
           </>
         )}
 
         <button onClick={() => { if (node.type !== 'dir') handleFileClick(node); onClose(); }} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between">
-          <span>Open to the Side</span>
-          <span className="text-[9px] opacity-40">Ctrl+Enter</span>
+          <span>Open</span>
         </button>
 
         <button onClick={handleOpenWithOther} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors">
-          Open With...
+          Open with Default App
         </button>
 
         <button onClick={handleReveal} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between">
           <span>Reveal in File Explorer</span>
-          <span className="text-[9px] opacity-40">Shift+Alt+R</span>
         </button>
 
         <button onClick={handleOpenInTerminal} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors">
           Open in Integrated Terminal
-        </button>
-
-        <div className="my-1 border-t border-[#2b2b3a]/50" />
-
-        <button className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between opacity-50 cursor-not-allowed">
-          <span>Maven</span>
-          <span className="text-[9px]">▶</span>
-        </button>
-
-        <button className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between opacity-50 cursor-not-allowed">
-          <span>Share</span>
-          <span className="text-[9px]">▶</span>
         </button>
 
         <div className="my-1 border-t border-[#2b2b3a]/50" />
@@ -443,44 +439,40 @@ function FileContextMenu({
           </button>
         )}
 
-        <button onClick={() => { useStore.setState({ activeSidebarTab: 'git' }); onClose(); }} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors">
-          Open Timeline
-        </button>
-
         <div className="my-1 border-t border-[#2b2b3a]/50" />
 
-        <button onClick={handleCopyPath} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between">
+        <button onClick={() => handleTake(true)} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between">
           <span>Cut</span>
-          <span className="text-[9px] opacity-40">Ctrl+X</span>
         </button>
 
-        <button onClick={handleCopyPath} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between">
+        <button onClick={() => handleTake(false)} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between">
           <span>Copy</span>
-          <span className="text-[9px] opacity-40">Ctrl+C</span>
         </button>
+
+        {fileClipboard && (
+          <button onClick={handlePaste} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors truncate">
+            Paste “{fileClipboard.name}”
+          </button>
+        )}
 
         <div className="my-1 border-t border-[#2b2b3a]/50" />
 
         <button onClick={handleCopyPath} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between">
           <span>Copy Path</span>
-          <span className="text-[9px] opacity-40">Shift+Alt+C</span>
         </button>
 
         <button onClick={handleCopyRelative} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between">
           <span>Copy Relative Path</span>
-          <span className="text-[9px] opacity-40">Ctrl+K Ctrl+Shift+C</span>
         </button>
 
         <div className="my-1 border-t border-[#2b2b3a]/50" />
 
         <button onClick={triggerRename} className="w-full text-left px-2.5 py-1.2 hover:bg-[#2c2c3d] hover:text-white rounded transition-colors flex items-center justify-between">
           <span>Rename...</span>
-          <span className="text-[9px] opacity-40">F2</span>
         </button>
 
         <button onClick={triggerDelete} className="w-full text-left px-2.5 py-1.2 hover:bg-red-950/20 hover:text-red-400 rounded transition-colors flex items-center justify-between text-red-500/90 font-bold">
           <span>Delete</span>
-          <span className="text-[9px] opacity-55">Delete</span>
         </button>
       </div>
     </>,
@@ -552,6 +544,7 @@ export default function FileTree() {
       if (throttleTimeout) clearTimeout(throttleTimeout)
       throttleTimeout = setTimeout(() => {
         refreshTree()
+        reloadChangedTabs()
       }, 500)
     })
     
@@ -628,6 +621,9 @@ export default function FileTree() {
     const targetPath = `${dir}${sep}${name}`
     
     try {
+      if (await window.electron.fs.exists(targetPath)) {
+        throw new Error(`"${name}" already exists here. Nothing was changed.`)
+      }
       if (inlineInput.type === 'file') {
         const ext = name.split('.').pop().toLowerCase()
         let initialContent = ''
@@ -686,25 +682,12 @@ export default function FileTree() {
     const newPath = `${parent}${sep}${newName}`
 
     try {
-      const success = await window.electron.fs.rename(renamingNode.path, newPath)
-      if (success) {
-        // Rename open tabs
-        const storeState = useStore.getState()
-        const targetTab = storeState.tabs.find(t => t.path === renamingNode.path)
-        if (targetTab) {
-          const lang = detectLanguage(newName)
-          storeState.openTab({ path: newPath, name: newName, language: lang, content: targetTab.content })
-          storeState.closeTab(targetTab.id)
-        }
-        await refreshTree()
-      } else {
-        const store = useStore.getState();
-        store.appendOutputLog('error', "Failed to rename file/folder.");
-        store.setActiveSidebarTab('output');
-      }
+      await window.electron.fs.rename(renamingNode.path, newPath)
+      moveTabs(renamingNode.path, newPath)
+      await refreshTree()
     } catch (err) {
       const store = useStore.getState();
-      store.appendOutputLog('error', `Error renaming: ${err.message}`);
+      store.appendOutputLog('error', `Error renaming: ${err?.message || err}`);
       store.setActiveSidebarTab('output');
     } finally {
       setRenamingNode(null)
@@ -729,8 +712,7 @@ export default function FileTree() {
   const handleConfirmDelete = async () => {
     if (!confirmDeleteNode || !window.electron?.fs?.delete) return
     try {
-      const success = await window.electron.fs.delete(confirmDeleteNode.path)
-      if (success) {
+      if (await deletePath(confirmDeleteNode.path)) {
         // Clear active selection if it was deleted
         if (selectedNode && selectedNode.path === confirmDeleteNode.path) {
           setSelectedNode(null)
@@ -744,14 +726,10 @@ export default function FileTree() {
         })
 
         await refreshTree()
-      } else {
-        const store = useStore.getState();
-        store.appendOutputLog('error', "Failed to delete file/folder.");
-        store.setActiveSidebarTab('output');
       }
     } catch (err) {
       const store = useStore.getState();
-      store.appendOutputLog('error', `Error deleting: ${err.message}`);
+      store.appendOutputLog('error', `Error deleting: ${err?.message || err}`);
       store.setActiveSidebarTab('output');
     } finally {
       setConfirmDeleteNode(null)
@@ -780,7 +758,7 @@ export default function FileTree() {
           <span className="transition-transform duration-100" style={{ transform: explorerOpen ? 'none' : 'rotate(-90deg)' }}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="opacity-80"><polyline points="6 9 12 15 18 9"/></svg>
           </span>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 truncate">
+          <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400 truncate">
             {rootPath ? rootPath.split(/[/\\]/).pop() : 'No Project'}
           </span>
         </div>

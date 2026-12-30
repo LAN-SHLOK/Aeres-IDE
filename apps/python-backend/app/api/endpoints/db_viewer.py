@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import sqlite3
 import os
+from urllib.parse import quote
 
 router = APIRouter()
 
@@ -21,13 +22,24 @@ class DbTableRequest(BaseModel):
     offset: int = 0
 
 
+def _name(table: str) -> str:
+    return '"' + table.replace('"', '""') + '"'
+
+
+def _row(values) -> dict:
+    """Pictures and other binary values cannot be sent as text."""
+    return {k: f"<{len(v)} bytes>" if isinstance(v, bytes) else v for k, v in values}
+
+
 def _connect(path: str) -> sqlite3.Connection:
     """Safely open a read-only connection to a local SQLite file."""
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail=f"Database file not found: {path}")
     try:
         # Open in read-only mode via URI to prevent accidental writes
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        # quote(): characters such as # and ? have a meaning in an address
+        address = quote(os.path.abspath(path).replace("\\", "/"), safe="/:")
+        conn = sqlite3.connect(f"file://{'' if address.startswith('/') else '/'}{address}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
         return conn
     except sqlite3.DatabaseError as exc:
@@ -47,7 +59,7 @@ async def db_info(req: DbInfoRequest):
         for row in cursor.fetchall():
             name = row["name"]
             try:
-                count = conn.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]
+                count = conn.execute(f'SELECT COUNT(*) FROM {_name(name)}').fetchone()[0]
             except Exception:
                 count = -1
             tables.append({"name": name, "row_count": count})
@@ -59,6 +71,8 @@ async def db_info(req: DbInfoRequest):
         views = [{"name": row["name"], "type": "view"} for row in cursor.fetchall()]
 
         return {"tables": tables, "views": views, "path": req.path}
+    except sqlite3.DatabaseError as exc:
+        raise HTTPException(status_code=400, detail=f"Cannot read this database: {exc}")
     finally:
         conn.close()
 
@@ -71,7 +85,7 @@ async def db_table(req: DbTableRequest):
         cursor = conn.cursor()
 
         # Get column info via PRAGMA
-        cursor.execute(f'PRAGMA table_info("{req.table}")')
+        cursor.execute(f'PRAGMA table_info({_name(req.table)})')
         columns = []
         for col in cursor.fetchall():
             columns.append({
@@ -86,14 +100,14 @@ async def db_table(req: DbTableRequest):
         safe_limit = min(max(1, req.limit), 1000)
         safe_offset = max(0, req.offset)
         cursor.execute(
-            f'SELECT * FROM "{req.table}" LIMIT ? OFFSET ?',
+            f'SELECT * FROM {_name(req.table)} LIMIT ? OFFSET ?',
             (safe_limit, safe_offset),
         )
-        rows = [dict(r) for r in cursor.fetchall()]
+        rows = [_row(zip(r.keys(), r)) for r in cursor.fetchall()]
 
         # Total row count
         try:
-            total = conn.execute(f'SELECT COUNT(*) FROM "{req.table}"').fetchone()[0]
+            total = conn.execute(f'SELECT COUNT(*) FROM {_name(req.table)}').fetchone()[0]
         except sqlite3.OperationalError:
             total = -1
 
@@ -105,7 +119,7 @@ async def db_table(req: DbTableRequest):
             "limit": safe_limit,
             "offset": safe_offset,
         }
-    except sqlite3.OperationalError as exc:
+    except sqlite3.DatabaseError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     finally:
         conn.close()
@@ -115,7 +129,7 @@ async def db_table(req: DbTableRequest):
 async def db_query(req: DbTableRequest):
     """Run a raw read-only SQL query (SELECT only)."""
     sql = req.table.strip()
-    if not sql.upper().startswith("SELECT"):
+    if not sql.upper().startswith(("SELECT", "WITH")):  # the file is opened read-only as well
         raise HTTPException(status_code=400, detail="Only SELECT queries are allowed.")
 
     conn = _connect(req.path)
@@ -123,9 +137,9 @@ async def db_query(req: DbTableRequest):
         cursor = conn.cursor()
         cursor.execute(sql)
         col_names = [desc[0] for desc in cursor.description] if cursor.description else []
-        rows = [dict(zip(col_names, row)) for row in cursor.fetchmany(min(req.limit, 1000))]
+        rows = [_row(zip(col_names, row)) for row in cursor.fetchmany(min(req.limit, 1000))]
         return {"columns": col_names, "rows": rows, "total": len(rows)}
-    except sqlite3.OperationalError as exc:
+    except sqlite3.DatabaseError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     finally:
         conn.close()

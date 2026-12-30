@@ -6,6 +6,7 @@ import shutil
 router = APIRouter()
 
 from app.core.config import base_dir
+from app.core.safe_paths import is_safe_name
 
 def get_marketplace_data():
     marketplace_file = os.path.join(base_dir, "app", "data", "marketplace.json")
@@ -100,8 +101,10 @@ async def uninstall_extension(body: dict):
     
     if not ext_id or not workspace_root:
         raise HTTPException(status_code=400, detail="Missing id or rootPath")
+    if not is_safe_name(ext_id):
+        raise HTTPException(status_code=400, detail="Invalid extension id")
         
-    ext_dir = get_extensions_dir(workspace_root)
+    ext_dir = get_extensions_dir(workspace_root, create=False)
     target_dir = os.path.join(ext_dir, ext_id)
     
     if os.path.exists(target_dir):
@@ -133,8 +136,14 @@ async def load_local_extension(body: dict):
     except Exception as e:
         raise HTTPException(status_code=400, detail="Invalid manifest.json")
         
+    if not is_safe_name(ext_id):
+        raise HTTPException(status_code=400, detail="Invalid extension id in manifest.json")
+
     ext_dir = get_extensions_dir(workspace_root)
     target_dir = os.path.join(ext_dir, ext_id)
+    # Loading an extension from where it is already installed must not delete it
+    if os.path.exists(target_dir) and os.path.samefile(source_dir, target_dir):
+        return {"success": True, "id": ext_id}
     try:
         if os.path.exists(target_dir):
             shutil.rmtree(target_dir)

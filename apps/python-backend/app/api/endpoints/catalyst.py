@@ -1,14 +1,17 @@
+import asyncio
 import os
+import re
 import shutil
-import subprocess
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, field_validator
 from typing import List, Dict
 
-from app.core.security import get_current_user
+from app.agents.agent_tools import fetch_public_url
+from app.core.safe_paths import is_safe_name
 from app.rag_engine.ast_parser import parse_python_file, parse_js_file, parse_generic_file
 from app.rag_engine.vector_db import store_catalyst_nodes
-from app.core.config import settings, user_data_dir
+from app.core.config import user_data_dir
+from app.scrapers.text_processor import chunk_for_vectorization
 
 router = APIRouter()
 
@@ -16,47 +19,53 @@ class IngestRepoRequest(BaseModel):
     github_url: str
 
 @router.post("/ingest-repo")
-async def ingest_repository(req: IngestRepoRequest, user: dict = Depends(get_current_user)):
+async def ingest_repository(req: IngestRepoRequest):
     """
     Clones a GitHub repository, parses ASTs and generic files, and stores structural nodes.
     Also saves a map of the complete folder structure.
     """
-    repo_name = req.github_url.split('/')[-1].replace(".git", "")
-    if "github.com" not in req.github_url:
-        repo_name = req.github_url.replace("https://", "").replace("http://", "").replace("/", "_")
-        
+    github = re.fullmatch(r"(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/.*)?", req.github_url.strip())
+    if github:
+        repo_name = github.group(2)
+    else:
+        repo_name = re.sub(r"[^\w-]+", "_", re.sub(r"^https?://", "", req.github_url.strip()), flags=re.ASCII).strip("_")[:100]
+    # The name becomes a folder that is deleted and written again, so it must be a plain name
+    if not is_safe_name(repo_name):
+        raise HTTPException(status_code=400, detail="This link is not valid. Use https://github.com/owner/repository")
+
     base_dir = os.path.join(user_data_dir, "catalyst_repos")
     os.makedirs(base_dir, exist_ok=True)
     repo_path = os.path.join(base_dir, repo_name)
     
-    if "github.com" not in req.github_url:
-        import httpx
+    if not github:
         from bs4 import BeautifulSoup
         try:
-            async with httpx.AsyncClient() as client:
-                r = await client.get(req.github_url, timeout=15)
-                soup = BeautifulSoup(r.text, 'html.parser')
-                text = soup.get_text(separator='\n', strip=True)
-                
+            url = req.github_url.strip()
+            page = await asyncio.to_thread(fetch_public_url, url if "://" in url else f"https://{url}")
+            soup = BeautifulSoup(page, 'html.parser')
+            for tag in soup(["script", "style", "noscript"]):
+                tag.decompose()
+            chunks = chunk_for_vectorization(soup.get_text(separator="\n", strip=True))
+            if not chunks:
+                raise ValueError("The page has no text. It may need JavaScript, which is not run here.")
+
             os.makedirs(repo_path, exist_ok=True)
             with open(os.path.join(repo_path, "index.html"), "w", encoding="utf-8") as f:
-                f.write(r.text)
+                f.write(page)
             
             with open(os.path.join(base_dir, f"{repo_name}_tree.txt"), "w", encoding="utf-8") as f:
                 f.write(f"[{repo_name}]\n|-- index.html (Website Content)")
                 
-            all_nodes = [{
-                "id": "website_content",
-                "name": req.github_url,
-                "type": "website",
-                "file_path": "index.html",
-                "code_snippet": text[:15000]
-            }]
+            all_nodes = [
+                {"name": url, "type": "website", "file_path": "index.html", "docstring": chunk, "code": chunk}
+                for chunk in chunks
+            ]
             store_catalyst_nodes(all_nodes, repo_name)
             return {
                 "status": "success",
                 "message": f"Successfully scraped website {req.github_url}.",
-                "nodes_extracted": 1
+                "repo_name": repo_name,
+                "nodes_extracted": len(all_nodes)
             }
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Failed to scrape website: {str(e)}")
@@ -66,27 +75,28 @@ async def ingest_repository(req: IngestRepoRequest, user: dict = Depends(get_cur
     import zipfile
     import io
     
-    parts = req.github_url.rstrip("/").split("/")
-    if len(parts) >= 2:
-        owner, repo = parts[-2], parts[-1].replace(".git", "")
-        zip_url = f"https://api.github.com/repos/{owner}/{repo}/zipball"
-        
-        if os.path.exists(repo_path):
-            shutil.rmtree(repo_path)
-        os.makedirs(repo_path, exist_ok=True)
-        
+    if github:
+        zip_url = f"https://api.github.com/repos/{github.group(1)}/{repo_name}/zipball"
         try:
             async with httpx.AsyncClient(follow_redirects=True) as client:
                 resp = await client.get(zip_url, timeout=30)
                 resp.raise_for_status()
-                
+
+                # Replace the old copy only after the download worked
+                if os.path.exists(repo_path):
+                    shutil.rmtree(repo_path)
+                os.makedirs(repo_path, exist_ok=True)
+                repo_root = os.path.realpath(repo_path)
+
                 with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
                     for file_info in z.infolist():
                         if not file_info.filename.endswith('/'):
                             # Strip the first directory (e.g. owner-repo-1234abc/) from filename
                             filename_parts = file_info.filename.split('/', 1)
                             if len(filename_parts) == 2:
-                                dest_path = os.path.join(repo_path, filename_parts[1])
+                                dest_path = os.path.realpath(os.path.join(repo_root, filename_parts[1]))
+                                if not dest_path.startswith(repo_root + os.sep):
+                                    continue
                                 os.makedirs(os.path.dirname(dest_path), exist_ok=True)
                                 with z.open(file_info) as source, open(dest_path, "wb") as target:
                                     shutil.copyfileobj(source, target)
@@ -152,6 +162,7 @@ async def ingest_repository(req: IngestRepoRequest, user: dict = Depends(get_cur
     return {
         "status": "success",
         "message": f"Successfully ingested {repo_name}.",
+        "repo_name": repo_name,
         "nodes_extracted": len(all_nodes)
     }
 
@@ -159,9 +170,16 @@ class QueryIssueRequest(BaseModel):
     repo_name: str
     issue_text: str
 
+    @field_validator("repo_name")
+    @classmethod
+    def plain_name(cls, value: str) -> str:
+        if not is_safe_name(value):
+            raise ValueError("Invalid repository name")
+        return value
+
 
 def _truncate_context(tree_context: str, rag_results: list, max_tree_chars: int = 1500, max_snippets: int = 5, max_snippet_chars: int = 400):
-    """Truncate context to stay within Groq free-tier token limits (~8000 TPM)."""
+    """Truncate context to stay within the token limits of free keys (~8000 TPM)."""
     # Truncate folder tree
     if len(tree_context) > max_tree_chars:
         tree_context = tree_context[:max_tree_chars] + "\n... (truncated)"
@@ -183,12 +201,12 @@ def _truncate_context(tree_context: str, rag_results: list, max_tree_chars: int 
     return tree_context, context_str
 
 @router.post("/query-issue")
-async def query_issue(req: QueryIssueRequest, request: dict = Depends(get_current_user)):
+async def query_issue(req: QueryIssueRequest):
     """
     RAG Agent specially designed to act as an architectural guide for an open source issue.
     """
     from app.rag_engine.vector_db import query_catalyst_nodes
-    from app.rag_engine.groq_gateway import groq_complete
+    from app.rag_engine.ai_gateway import ai_complete
     
     # Read the full tree structure
     base_dir = os.path.join(user_data_dir, "catalyst_repos")
@@ -215,16 +233,16 @@ async def query_issue(req: QueryIssueRequest, request: dict = Depends(get_curren
     user_prompt = f"REPO: {req.repo_name}\n\n[FOLDER STRUCTURE]:\n{tree_context}\n\n[AST CONTEXT]:\n{context_str}\n\n[ISSUE]:\n{req.issue_text}"
     
     try:
-        answer = await groq_complete(system_prompt, user_prompt, max_tokens=4096, temperature=0.2)
+        answer = await ai_complete(system_prompt, user_prompt, max_tokens=4096, temperature=0.2)
         return {"answer": answer, "nodes_referenced": len(rag_results)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/query-issue-stream")
-async def query_issue_stream(req: QueryIssueRequest, request: dict = Depends(get_current_user)):
+async def query_issue_stream(req: QueryIssueRequest):
     from app.rag_engine.vector_db import query_catalyst_nodes
-    from app.rag_engine.groq_gateway import stream_chat
+    from app.rag_engine.ai_gateway import stream_chat
     from fastapi.responses import StreamingResponse
     import logging
     
@@ -256,7 +274,7 @@ async def query_issue_stream(req: QueryIssueRequest, request: dict = Depends(get
                 async for chunk in stream_chat(system_prompt, user_prompt, max_tokens=4096):
                     yield chunk
             except Exception as e:
-                logging.error(f"[Catalyst Stream] Groq stream error: {e}")
+                logging.error(f"[Catalyst Stream] AI stream error: {e}")
                 yield f"\n\n**⚠️ Streaming Error**: {str(e)}"
 
         return StreamingResponse(event_generator(), media_type="text/plain")
@@ -266,9 +284,9 @@ async def query_issue_stream(req: QueryIssueRequest, request: dict = Depends(get
 
 
 @router.post("/diagram-blueprint")
-async def diagram_blueprint(req: QueryIssueRequest, request: dict = Depends(get_current_user)):
+async def diagram_blueprint(req: QueryIssueRequest):
     from app.rag_engine import vector_db
-    from app.rag_engine.groq_gateway import groq_complete
+    from app.rag_engine.ai_gateway import ai_complete
     
     repo_name = req.repo_name
     
@@ -277,7 +295,7 @@ async def diagram_blueprint(req: QueryIssueRequest, request: dict = Depends(get_
     context_chunks = []
     if rag_results:
         for r in rag_results:
-            context_chunks.append(f"File: {r.get('file_path', 'Unknown')}\nType: {r.get('type', 'Unknown')}\nName: {r.get('name', 'Unknown')}\nContent:\n{r.get('document', '')}")
+            context_chunks.append(f"File: {r.get('file_path', 'Unknown')}\nType: {r.get('type', 'Unknown')}\nName: {r.get('name', 'Unknown')}\nContent:\n{r.get('code_snippet') or r.get('document', '')}")
             
     # Also grab the _tree.txt
     tree_context = ""
@@ -335,8 +353,7 @@ flowchart TD
 {chr(10).join(context_chunks)}
 """
     try:
-        diagram_api_key = os.environ.get("IDE_DIAGRAM_ENGINE") or settings.IDE_DIAGRAM_ENGINE or settings.GROQ_API_KEY
-        answer = await groq_complete(system_prompt, user_prompt, max_tokens=4096, temperature=0.1, api_key=diagram_api_key)
+        answer = await ai_complete(system_prompt, user_prompt, max_tokens=4096, temperature=0.1)
         
         # Extract Mermaid
         diagram_data = ""

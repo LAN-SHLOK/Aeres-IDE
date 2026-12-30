@@ -68,7 +68,7 @@ export default function StatusBar() {
 
   if (isCutie) {
     return (
-      <div className="flex h-7 shrink-0 items-center justify-between px-4 mx-2 mb-2 text-[10px] font-bold text-black select-none border-2.5 border-black rounded-full shadow-[2px_2px_0px_#000]"
+      <div className="flex h-7 shrink-0 items-center justify-between px-4 mx-2 mb-2 text-[11px] font-bold text-black select-none border-2.5 border-black rounded-full shadow-[2px_2px_0px_#000]"
            style={{
              backgroundSize: '16px 16px',
              backgroundImage: 'linear-gradient(to right, rgba(0, 0, 0, 0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(0, 0, 0, 0.03) 1px, transparent 1px)',
@@ -120,19 +120,19 @@ export default function StatusBar() {
             className="flex items-center gap-1 px-1.5 py-0.5 bg-indigo-200 border border-black rounded-md text-black hover:bg-indigo-300"
           >
              <Package size={10} className="shrink-0" />
-             <span className="font-black text-[9px]">{activeEnvironment?.name || 'No Env'}</span>
+             <span className="font-black text-[11px]">{activeEnvironment?.name || 'No Env'}</span>
           </button>
           
           {activeTab && lspStatus[activeTab.language] && (
             <div className="flex items-center gap-1 px-1.5 py-0.5 bg-white border border-black rounded-md text-black">
                <Zap size={10} className="animate-bounce shrink-0 fill-current text-yellow-500" />
-               <span className="capitalize font-black text-[9px]">LSP: {lspStatus[activeTab.language]}</span>
+               <span className="capitalize font-black text-[11px]">LSP: {lspStatus[activeTab.language]}</span>
             </div>
           )}
 
           <div className="flex items-center gap-1 px-1.5 py-0.5 bg-[#a7f3d0] border border-black rounded-md shadow-[2px_2px_0px_#000] text-black">
             <Bot size={10} className="shrink-0" />
-            <span className="font-black tracking-wide uppercase text-[8px]">{backendStatus === 'Connected' ? 'Aeres Sync' : 'Offline'}</span>
+            <span className="font-black tracking-wide uppercase text-[10px]">{backendStatus === 'Connected' ? 'Engine ready' : 'Engine offline'}</span>
           </div>
         </div>
       </div>
@@ -140,7 +140,7 @@ export default function StatusBar() {
   }
 
   return (
-    <div className="flex h-5 shrink-0 items-center justify-between px-3 text-[10px] font-medium text-slate-500 select-none border-t border-slate-800/50 bg-slate-950/80 backdrop-blur-md">
+    <div className="flex h-5 shrink-0 items-center justify-between px-3 text-[11px] font-medium text-slate-500 select-none border-t border-slate-800/50 bg-slate-950/80 backdrop-blur-md">
       {/* Left */}
       <div className="flex items-center h-full gap-4">
         <button className="flex items-center gap-1.5 hover:text-slate-300 transition-colors">
@@ -208,7 +208,7 @@ export default function StatusBar() {
           <span className={`inline-block h-1.5 w-1.5 rounded-full ${
             backendStatus === 'Connected' ? 'bg-emerald-400' : 'bg-rose-500 animate-ping'
           }`} />
-          <span className="font-bold tracking-wide uppercase text-[9px]">{backendStatus === 'Connected' ? 'Aeres Sync' : 'Sync offline'}</span>
+          <span className="font-bold tracking-wide uppercase text-[11px]">{backendStatus === 'Connected' ? 'Engine ready' : 'Engine offline'}</span>
         </div>
       </div>
     </div>

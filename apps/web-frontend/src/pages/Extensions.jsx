@@ -3,39 +3,13 @@ import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
 
 export default function Extensions() {
+  // Same list as apps/python-backend/app/data/marketplace.json
   const extensions = [
-    {
-      title: 'Docker Support',
-      author: 'Aeres Core',
-      downloads: '124k',
-      rating: '4.9',
-      desc: 'Full Docker and docker-compose integration. Container logs, shell access, and build orchestration directly within the IDE panels.',
-      color: 'bg-[#2dd4bf]'
-    },
-    {
-      title: 'Vim Bindings',
-      author: 'Community',
-      downloads: '89k',
-      rating: '4.8',
-      desc: 'Complete Vim emulation for the Monaco editor including macros, registers, and visual block mode.',
-      color: 'bg-[#ff8ba7]'
-    },
-    {
-      title: 'Tailwind CSS IntelliSense',
-      author: 'Aeres Core',
-      downloads: '210k',
-      rating: '5.0',
-      desc: 'Intelligent autocomplete, linting, and hover previews for Tailwind CSS classes in your HTML/JSX.',
-      color: 'bg-[#c084fc]'
-    },
-    {
-      title: 'Rust Analyzer Plus',
-      author: 'Community',
-      downloads: '56k',
-      rating: '4.7',
-      desc: 'Enhanced Rust development experience with inlay hints, macro expansion, and advanced cargo commands.',
-      color: 'bg-[#fef08a]'
-    }
+    { title: 'Docker', color: 'bg-[#2dd4bf]', desc: 'Generate a Dockerfile and .dockerignore for Node.js or Python projects.' },
+    { title: 'Tailwind CSS', color: 'bg-[#c084fc]', desc: 'Generate a Tailwind CSS v3 config for your project.' },
+    { title: 'Vim Mode', color: 'bg-[#ff8ba7]', desc: 'Vim keybindings in the code editor.' },
+    { title: 'Git Blame', color: 'bg-[#fef08a]', desc: 'Show who last changed the current line.' },
+    { title: 'Trim Whitespace', color: 'bg-[#2dd4bf]', desc: 'Remove trailing whitespace when you save with Ctrl+S.' },
   ]
 
   return (
@@ -52,20 +26,9 @@ export default function Extensions() {
             Extensions
           </h1>
           <p className="text-white/60 text-lg md:text-xl font-bold max-w-2xl mx-auto leading-relaxed">
-            Customize Aeres IDE with themes, language servers, and powerful workflow tools.
+            These extensions come with Aeres IDE. Turn them on in the Extensions panel (Ctrl+Shift+X).
           </p>
         </motion.div>
-
-        <div className="flex flex-col md:flex-row gap-4 mb-12">
-          <input 
-            type="text" 
-            placeholder="Search extensions..."
-            className="flex-1 bg-[#13141f] border border-white/10 rounded-2xl px-6 py-4 text-sm font-bold text-white focus:outline-none focus:border-[#c084fc] transition-colors"
-          />
-          <button className="bg-[#c084fc] text-black font-black uppercase text-sm tracking-widest px-8 py-4 rounded-2xl shadow-[4px_4px_0px_#000000] hover:translate-y-1 hover:shadow-[0px_0px_0px_#000000] transition-all">
-            Search
-          </button>
-        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
           {extensions.map((ext, i) => (
@@ -74,7 +37,7 @@ export default function Extensions() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.1 }}
-              className="bg-[#13141f] border border-white/10 rounded-3xl p-8 shadow-[4px_4px_0px_#000000] relative overflow-hidden group hover:border-white/30 transition-colors cursor-pointer"
+              className="bg-[#13141f] border border-white/10 rounded-3xl p-8 shadow-[4px_4px_0px_#000000] relative overflow-hidden"
             >
               <div className="flex items-start justify-between mb-6">
                 <div className="flex items-center gap-4">
@@ -85,25 +48,12 @@ export default function Extensions() {
                   </div>
                   <div>
                     <h3 className="text-xl font-black font-display text-white">{ext.title}</h3>
-                    <span className="text-white/40 text-xs font-bold">{ext.author}</span>
                   </div>
                 </div>
-                <button className="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-xs font-black uppercase tracking-wider transition-colors">
-                  Install
-                </button>
               </div>
-              <p className="text-white/70 text-sm font-semibold leading-relaxed mb-6">
+              <p className="text-white/70 text-sm font-semibold leading-relaxed">
                 {ext.desc}
               </p>
-              <div className="flex items-center gap-6 text-xs font-bold text-white/50">
-                <span className="flex items-center gap-1.5">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-                  {ext.downloads}
-                </span>
-                <span className="flex items-center gap-1.5 text-yellow-400">
-                  ★ {ext.rating}
-                </span>
-              </div>
             </motion.div>
           ))}
         </div>

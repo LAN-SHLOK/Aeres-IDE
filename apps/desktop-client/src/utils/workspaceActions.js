@@ -5,6 +5,8 @@
  * behaves consistently.
  */
 import { useStore } from '../store.js'
+import { openTerminal } from './terminalActions.js'
+import { confirmUnsaved } from './fileActions.js'
 
 /**
  * Opens a folder picker, updates the workspace rootPath & fileTree,
@@ -14,22 +16,16 @@ import { useStore } from '../store.js'
  */
 export async function openFolderAndResetTerminals() {
   const e = window.electron
-  if (!e) {
-    alert("electron/tauri bridge is not defined!")
-    return null
-  }
+  if (!e) return null
 
   const result = await e.fs.openFolder()
-  if (!result) {
-    // If we're not in Tauri (e.g. Chrome), dialogOpen throws an error and returns null
-    if (!window.__TAURI_INTERNALS__ && !window.__TAURI_IPC__) {
-      alert("⚠️ You are running the IDE in a Web Browser! Native folder picking is disabled. Please open the actual Aeres IDE Desktop App window.")
-    }
-    return null
-  }
+  if (!result) return null
 
   const folderPath = Array.isArray(result) ? result[0] : result
   if (!folderPath) return null
+
+  // Opening a folder closes every tab, so ask about unsaved edits first
+  if (!(await confirmUnsaved(useStore.getState().tabs))) return null
 
   const store = useStore.getState()
 
@@ -55,39 +51,9 @@ export async function openFolderAndResetTerminals() {
   // Clear terminals and tabs from store to ensure new terminals don't sync to old tab paths
   useStore.setState({ terminals: [], activeTerminalId: null, tabs: [], activeTabId: null })
 
-  // 4. Spawn a fresh terminal at the new folder
-  try {
-    const defaultShell = e.platform === 'win32' ? 'powershell.exe' : undefined
-    let chosenShell = defaultShell
-    let name = 'powershell'
-    if (e.terminal?.getAvailableShells) {
-      const shells = await e.terminal.getAvailableShells()
-      if (shells && shells.length > 0) {
-        chosenShell = shells[0].path
-        name = shells[0].name
-      }
-    }
-    name = name || (chosenShell ? chosenShell.split(/[/\\]/).pop().replace('.exe', '') : 'terminal')
-
-    const { id } = await e.terminal.create({ cwd: folderPath, shell: chosenShell })
-    store.addTerminal({ id, name })
-  } catch (err) {
-    console.error('[workspaceActions] Failed to create terminal after folder change:', err)
-  }
+  // 4. Find the project's Python environment, then start a terminal in the new folder
+  await useStore.getState().refreshEnvironments()
+  await openTerminal({ cwd: folderPath })
 
   return folderPath
-}
-
-/**
- * Opens a folder picker and opens the selected folder in a brand new IDE window.
- * The current window is left untouched.
- *
- * @returns {Promise<void>}
- */
-export async function openFolderInNewWindow() {
-  const e = window.electron
-  if (!e) return
-
-  // First open a new window, then let the user pick a folder in it
-  await e.window.newWindow()
 }

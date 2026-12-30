@@ -1,6 +1,6 @@
 {
   "name": "aeres-ide-monorepo",
-  "version": "1.0.0",
+  "version": "0.1.2",
   "private": true,
   "workspaces": [
     "apps/web-frontend",
@@ -21,7 +21,9 @@
   "devDependencies": {
     "concurrently": "^8.2.2"
   },
-  "dependencies": {
-    "tokio": "^0.1.2"
+  "overrides": {
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.6"
+    }
   }
 }

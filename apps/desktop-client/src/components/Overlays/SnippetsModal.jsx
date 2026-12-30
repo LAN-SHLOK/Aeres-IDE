@@ -31,7 +31,7 @@ app = FastAPI(title="Aeres Powered Server", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost:5173"],  # the address of your website
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -109,7 +109,7 @@ export default function SnippetsModal({ onClose }) {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" strokeWidth="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
             <h2 className="text-sm font-bold uppercase tracking-wider text-white">Configure Snippets Templates</h2>
           </div>
-          <button onClick={onClose} className="text-slate-500 hover:text-white transition flex items-center justify-center">
+          <button aria-label="Close" title="Close" onClick={onClose} className="text-slate-500 hover:text-white transition flex items-center justify-center">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
           </button>
         </div>
@@ -118,7 +118,7 @@ export default function SnippetsModal({ onClose }) {
         <div className="flex-1 flex overflow-hidden">
           {/* Left panel: Snippets list */}
           <div className="w-64 border-r border-slate-800/80 bg-slate-950/20 p-4 space-y-2 overflow-y-auto">
-            <h3 className="text-[10px] font-extrabold uppercase tracking-widest text-[#7C3AED] mb-3">Custom Snippets</h3>
+            <h3 className="text-[11px] font-extrabold uppercase tracking-widest text-[#7C3AED] mb-3">Custom Snippets</h3>
             {SNIPPET_TEMPLATES.map(snippet => (
               <button
                 key={snippet.id}
@@ -129,8 +129,8 @@ export default function SnippetsModal({ onClose }) {
                     : 'border-transparent text-slate-400 hover:bg-slate-900/40 hover:text-slate-200'
                 }`}
               >
-                <span className="text-[11px] font-semibold">{snippet.name}</span>
-                <span className="text-[9px] font-mono text-slate-500">Prefix: {snippet.prefix}</span>
+                <span className="text-[12px] font-semibold">{snippet.name}</span>
+                <span className="text-[11px] font-mono text-slate-500">Prefix: {snippet.prefix}</span>
               </button>
             ))}
           </div>
@@ -140,11 +140,11 @@ export default function SnippetsModal({ onClose }) {
             <div className="flex justify-between items-start mb-3">
               <div>
                 <h3 className="text-xs font-bold text-white">{activeSnippet.name}</h3>
-                <p className="text-[10px] text-slate-400 mt-1">{activeSnippet.desc}</p>
+                <p className="text-[11px] text-slate-400 mt-1">{activeSnippet.desc}</p>
               </div>
               <button
                 onClick={handleCopy}
-                className={`px-3 py-1 text-[9px] font-extrabold uppercase tracking-wider rounded transition flex items-center gap-1.5 ${
+                className={`px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider rounded transition flex items-center gap-1.5 ${
                   copied ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
                 }`}
               >
@@ -164,7 +164,7 @@ export default function SnippetsModal({ onClose }) {
 
             {/* Code Code Canvas */}
             <div className="flex-1 rounded-lg border border-slate-800/80 overflow-hidden bg-slate-950/80 p-4">
-              <pre className="h-full overflow-y-auto font-mono text-[10px] leading-relaxed text-purple-400/90 whitespace-pre scrollbar-thin">
+              <pre className="h-full overflow-y-auto font-mono text-[11px] leading-relaxed text-purple-400/90 whitespace-pre scrollbar-thin">
                 {activeSnippet.code}
               </pre>
             </div>
@@ -175,7 +175,7 @@ export default function SnippetsModal({ onClose }) {
         <div className="px-5 py-3.5 bg-[#12121c] border-t border-slate-800/80 flex justify-end">
           <button 
             onClick={onClose}
-            className="px-4 py-1.5 bg-[#7C3AED] text-white text-[11px] font-bold uppercase tracking-wider rounded-md hover:bg-opacity-90 active:scale-[0.98] transition shadow-md"
+            className="px-4 py-1.5 bg-[#7C3AED] text-white text-[12px] font-bold uppercase tracking-wider rounded-md hover:bg-opacity-90 active:scale-[0.98] transition shadow-md"
           >
             Done
           </button>

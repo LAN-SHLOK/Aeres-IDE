@@ -61,9 +61,9 @@ export function getFileIcon(filename, theme, iconTheme = 'material-icons') {
   }
 
   // Special cases for exact filenames
-  if (name === 'package.json') return <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/npm/npm-original-wordmark.svg" className="w-3.5 h-3.5 shrink-0" alt="npm" />
+  if (name === 'package.json') return <img src="./file-icons/npm-original-wordmark.svg" className="w-3.5 h-3.5 shrink-0" alt="npm" />
   if (name === 'package-lock.json') return <span className="text-[13px] shrink-0" title="Lock"><Lock size={12} /></span>
-  if (name === '.gitignore') return <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/git/git-original.svg" className="w-3.5 h-3.5 shrink-0" alt="git" />
+  if (name === '.gitignore') return <img src="./file-icons/git-original.svg" className="w-3.5 h-3.5 shrink-0" alt="git" />
   if (name === 'readme.md') return <span className="text-[13px] shrink-0 text-blue-400" title="Readme"><Info size={12} /></span>
   if (name.includes('config')) return <span className="text-[13px] shrink-0" title="Config"><Settings size={12} /></span>
   if (name.includes('.env')) return <span className="text-[13px] shrink-0 text-yellow-500" title="Env"><Key size={12} /></span>
@@ -83,13 +83,12 @@ export function getFileIcon(filename, theme, iconTheme = 'material-icons') {
   if (spec.devicon) {
     return (
       <img 
-        src={`https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/${spec.devicon}`} 
+        src={`./file-icons/${spec.devicon.split('/').pop()}`} 
         className="w-3.5 h-3.5 shrink-0"
         alt={spec.label}
         onError={(e) => {
-          // Fallback to minimal SVG if network fails
+          // Hide a missing icon
           e.currentTarget.style.display = 'none'
-          e.currentTarget.nextElementSibling.style.display = 'block'
         }}
       />
     )

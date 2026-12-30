@@ -1,4 +1,6 @@
 import React, { useState } from 'react'
+import { applyWrittenContent } from '../../utils/fileActions.js'
+import { samePath, sameText } from '../../utils/paths.js'
 import { useStore } from '../../store'
 import { CheckCircle, AlertTriangle, XCircle, Shield, Wrench, RefreshCw, Loader2 } from 'lucide-react'
 
@@ -7,6 +9,7 @@ export function HealthDashboard() {
     rootPath, 
     healthScore, 
     healthIssues, 
+    healthCoverage,
     isScanningHealth, 
     setHealthData, 
     setIsScanningHealth,
@@ -14,9 +17,7 @@ export function HealthDashboard() {
     setAgentMode,
     setActiveRightTab,
     setRightPanelOpen,
-    openTab,
-    updateTab,
-    tabs
+    openTab
   } = useStore()
 
   const [fixingIssues, setFixingIssues] = useState({})
@@ -31,10 +32,11 @@ export function HealthDashboard() {
       const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Health Scan Timed Out (50s)')), 50000))
       const data = await Promise.race([e.analyze.healthScan({ root_path: rootPath }), timeoutPromise])
       if (data.error) throw new Error(data.error)
-      setHealthData(data.health_score || 0, data.issues || [])
+      setHealthData(data.health_score, data.issues || [], { read: data.files_read, total: data.files_total })
     } catch (error) {
       console.error("Health Scan Error:", error)
-      setHealthData(0, [{ severity: 'critical', message: 'Failed to connect to backend scanner.', file: 'System', suggested_fix: 'Check backend connection.' }])
+      // No score at all: a failed scan says nothing about the project
+      setHealthData(null, [{ severity: 'warning', message: `The scan failed: ${error.message}`, file: 'System', suggested_fix: 'Open Settings > AI and press Test, then scan again.' }])
     } finally {
       setIsScanningHealth(false)
     }
@@ -66,33 +68,22 @@ export function HealthDashboard() {
       })
       
       if (res.action === 'edit' && res.new_content) {
-        await e.fs.writeFile(absPath, res.new_content)
-        
-        // Optimistic UI update: remove issue and bump score instantly
-        const updatedIssues = healthIssues.filter((_, i) => i !== index)
-        const newScore = Math.min(100, (healthScore || 0) + (issue.severity === 'critical' ? 15 : issue.severity === 'warning' ? 10 : 5))
-        setHealthData(newScore, updatedIssues)
-        
-        // Update tab if it is currently open
-        const tab = tabs.find(t => t.path === absPath || t.path === issue.file)
-        if (tab) {
-          updateTab(tab.id, { content: res.new_content })
+        // Never write over edits made while the AI was working
+        const openFile = useStore.getState().tabs.find(t => samePath(t.path, absPath))
+        if (openFile?.isDirty || !sameText(await e.fs.readFile(absPath), fileContent)) {
+          throw new Error('The file changed while the fix was being made. Save it and try again.')
         }
-        
-        // Show what changed
-        window.alert(`✅ Fix Applied Successfully!\n\nFile: ${absPath.split('/').pop()}\nWhat Changed:\n${res.explanation}`)
-        
-        // Reveal the fixed file
-        openTab({ path: absPath, name: absPath.split('/').pop() || absPath })
-        
-        // Trigger a real backend rescan in the background to officially verify
-        handleScan()
+        // The user sees the change first and accepts or rejects it
+        useStore.getState().setBatchModernizeState({
+          depName: '', currentIndex: 0,
+          files: [{ path: absPath, originalCode: fileContent, fixedCode: res.new_content, status: 'review' }],
+        })
       } else {
         throw new Error(res.explanation || 'Failed to apply fix')
       }
     } catch (err) {
       console.error('Fix Issue Error:', err)
-      window.alert(`Failed to apply fix: ${err.message || 'Unknown error'}`)
+      useStore.getState().showToast(`The fix could not be made: ${err.message || 'unknown error'}`, 'error')
     } finally {
       setFixingIssues(prev => ({ ...prev, [index]: false }))
     }
@@ -117,13 +108,13 @@ export function HealthDashboard() {
     <div className="flex flex-col h-full bg-aeres-bg text-white overflow-y-auto custom-scrollbar relative animate-fade-in">
       {/* Header */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-aeres-border px-3 bg-aeres-surface/40 backdrop-blur-md sticky top-0 z-10">
-        <span className="text-[9px] font-black uppercase tracking-widest text-aeres-muted flex items-center gap-1.5">
+        <span className="text-[11px] font-black uppercase tracking-widest text-aeres-muted flex items-center gap-1.5">
           <Shield size={14} className="text-aeres-violet font-bold" /> Project Health
         </span>
         <button 
           onClick={handleScan} 
           disabled={isScanningHealth || !rootPath}
-          className={`rounded-full border-2 border-black px-2.5 py-0.5 text-[8px] font-extrabold uppercase transition shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] cursor-pointer flex items-center gap-1 ${
+          className={`rounded-full border-2 border-black px-2.5 py-0.5 text-[10px] font-extrabold uppercase transition shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] cursor-pointer flex items-center gap-1 ${
             isScanningHealth 
               ? 'bg-aeres-violet/20 text-aeres-violet border-aeres-violet/30'
               : 'bg-aeres-surface text-white hover:bg-aeres-violet hover:text-black'
@@ -161,10 +152,10 @@ export function HealthDashboard() {
             {healthScore !== null ? (
               <>
                 <span className="text-3xl font-black tracking-tighter" style={{ color: scoreColor }}>{healthScore}</span>
-                <span className="text-[9px] font-black text-aeres-muted uppercase tracking-widest mt-1">Score</span>
+                <span className="text-[11px] font-black text-aeres-muted uppercase tracking-widest mt-1">Score</span>
               </>
             ) : (
-              <span className="text-[10px] text-aeres-muted font-bold text-center px-4 uppercase tracking-wider leading-relaxed">Not<br/>Scanned</span>
+              <span className="text-[11px] text-aeres-muted font-bold text-center px-4 uppercase tracking-wider leading-relaxed">Not<br/>Scanned</span>
             )}
           </div>
         </div>
@@ -174,8 +165,8 @@ export function HealthDashboard() {
           <h3 className="text-xs font-black uppercase tracking-wider text-white">
             {healthScore === null ? 'Ready to Scan' : healthScore >= 80 ? 'Looking Good!' : healthScore >= 50 ? 'Needs Attention' : 'Critical Issues Found'}
           </h3>
-          <p className="text-[10px] text-aeres-muted mt-1.5 max-w-[200px] leading-relaxed mx-auto">
-            {healthScore === null ? 'Analyze your workspace for vulnerabilities and code smells.' : 'AI analysis complete.'}
+          <p className="text-[11px] text-aeres-muted mt-1.5 max-w-[200px] leading-relaxed mx-auto">
+            {healthScore === null ? 'Analyze your workspace for vulnerabilities and code smells.' : healthCoverage?.total > healthCoverage?.read ? `The AI read ${healthCoverage.read} of ${healthCoverage.total} files, the most important ones first. The rest was not checked.` : 'The AI read all source files.'}
           </p>
         </div>
       </div>
@@ -183,7 +174,7 @@ export function HealthDashboard() {
       {/* Issues List */}
       {healthIssues && healthIssues.length > 0 && (
         <div className="flex-1 p-4 space-y-4">
-          <h4 className="text-[9px] font-black uppercase tracking-widest text-aeres-muted mb-2">Detected Issues</h4>
+          <h4 className="text-[11px] font-black uppercase tracking-widest text-aeres-muted mb-2">Detected Issues</h4>
           {healthIssues.map((issue, idx) => {
             const isCritical = issue.severity === 'critical'
             const isWarning = issue.severity === 'warning'
@@ -197,27 +188,27 @@ export function HealthDashboard() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className={`text-[9px] font-black uppercase tracking-widest ${isCritical ? 'text-red-400' : isWarning ? 'text-amber-400' : 'text-aeres-violet'}`}>
+                      <span className={`text-[11px] font-black uppercase tracking-widest ${isCritical ? 'text-red-400' : isWarning ? 'text-amber-400' : 'text-aeres-violet'}`}>
                         {issue.severity}
                       </span>
-                      <span className="text-[9px] font-mono text-aeres-muted truncate" title={issue.file}>{issue.file.split('/').pop()}</span>
+                      <span className="text-[11px] font-mono text-aeres-muted truncate" title={issue.file}>{issue.file.split('/').pop()}</span>
                     </div>
                     <p className="text-xs font-bold text-white mt-1.5 leading-snug">{issue.message}</p>
                     {issue.suggested_fix && (
                       <div className="mt-3 bg-black/40 rounded-md p-2.5 border border-aeres-border">
-                        <p className="text-[10px] text-aeres-muted italic font-mono">"{issue.suggested_fix}"</p>
+                        <p className="text-[11px] text-aeres-muted italic font-mono">"{issue.suggested_fix}"</p>
                       </div>
                     )}
-                    <div className="mt-3 flex justify-end">
+                    {issue.file && issue.file !== 'System' && <div className="mt-3 flex justify-end">
                       <button 
                         onClick={() => handleFixIssue(issue, idx)}
                         disabled={fixingIssues[idx]}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-black text-[9px] font-black uppercase transition-all shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] ${fixingIssues[idx] ? 'bg-aeres-bg text-aeres-muted cursor-not-allowed' : 'bg-aeres-violet text-black hover:bg-white'}`}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-black text-[11px] font-black uppercase transition-all shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[1px_1px_0px_#000] ${fixingIssues[idx] ? 'bg-aeres-bg text-aeres-muted cursor-not-allowed' : 'bg-aeres-violet text-black hover:bg-white'}`}
                       >
                         {fixingIssues[idx] ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wrench className="w-3 h-3" />}
                         {fixingIssues[idx] ? 'Fixing...' : 'Fix Auto'}
                       </button>
-                    </div>
+                    </div>}
                   </div>
                 </div>
               </div>
@@ -234,9 +225,9 @@ export function HealthDashboard() {
               <CheckCircle size={28} />
             </div>
           </div>
-          <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">Perfect Score</h3>
-          <p className="text-[10px] text-aeres-muted max-w-[200px] leading-relaxed">
-            No issues found in your scanned files.
+          <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">Nothing found</h3>
+          <p className="text-[11px] text-aeres-muted max-w-[200px] leading-relaxed">
+            The AI found no issues in the files it read.
           </p>
         </div>
       )}

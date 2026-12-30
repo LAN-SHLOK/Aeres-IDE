@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from app.server import app
@@ -5,14 +8,7 @@ from app.server import app
 client = TestClient(app)
 
 
-def test_health():
+def test_health_names_the_version_of_the_app():
+    app_config = Path(__file__).parents[2] / "desktop-client/src-tauri/tauri.conf.json"
     r = client.get("/api/health")
-    assert r.status_code == 200
-    data = r.json()
-    assert data.get("status") == "ok"
-    assert data.get("version") == "1.0.0"
-
-
-def test_openapi_docs_available():
-    r = client.get("/api/docs")
-    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "version": json.loads(app_config.read_text(encoding="utf-8"))["version"]}

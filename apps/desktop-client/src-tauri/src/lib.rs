@@ -3,11 +3,14 @@ use tauri::{AppHandle, Manager, State, Emitter, WebviewWindowBuilder, WebviewUrl
 use serde_json::Value;
 use std::collections::HashMap;
 use std::process::{Command, Stdio, Child};
-use std::io::{BufRead, BufReader, Write, Read};
+use std::io::{BufRead, BufReader, Write};
 use std::thread;
-use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
 use notify::{Watcher, RecursiveMode, RecommendedWatcher};
 use std::path::Path;
+
+mod files;
+mod secrets;
+mod terminal;
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -26,33 +29,32 @@ fn background_command(program: &str) -> Command {
 
 lazy_static::lazy_static! {
     static ref DEBUG_PROCESSES: Arc<Mutex<HashMap<String, Child>>> = Arc::new(Mutex::new(HashMap::new()));
-    static ref WATCHER_STATE: Arc<Mutex<Option<RecommendedWatcher>>> = Arc::new(Mutex::new(None));
+    /// Secret for this run. Only the backend process and the app window receive it.
+    static ref SESSION_TOKEN: String = uuid::Uuid::new_v4().simple().to_string() + &uuid::Uuid::new_v4().simple().to_string();
+    /// One per window: window label -> watcher
+    static ref WATCHERS: Mutex<HashMap<String, RecommendedWatcher>> = Mutex::new(HashMap::new());
 }
 
+/// Tells the window when files of its project change. The event carries the project folder.
 #[tauri::command]
-async fn watch_project(app: AppHandle, path: String) -> Result<(), String> {
-    let mut watcher_state = WATCHER_STATE.lock().unwrap();
-    
-    // Stop existing watcher if any
-    *watcher_state = None;
-
-    let app_clone = app.clone();
-    
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        match res {
-            Ok(event) => {
-                // Ignore Access events, they happen on every read
-                if !matches!(event.kind, notify::EventKind::Access(_)) {
-                    let _ = app_clone.emit("tauri://file-changed", ());
-                }
-            },
-            Err(e) => println!("watch error: {:?}", e),
+async fn watch_project(app: AppHandle, window: tauri::Window, path: String) -> Result<(), String> {
+    WATCHERS.lock().unwrap().remove(window.label());
+    let root = Path::new(&path).to_path_buf();
+    let project = path.clone();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
+        Ok(event) => {
+            // Access events happen on every read
+            if !matches!(event.kind, notify::EventKind::Access(_))
+                && event.paths.iter().any(|p| files::is_project_change(&root, p))
+            {
+                let _ = app.emit("tauri://file-changed", &project);
+            }
         }
-    }).map_err(|e| e.to_string())?;
-    
+        Err(e) => println!("watch error: {:?}", e),
+    })
+    .map_err(|e| e.to_string())?;
     watcher.watch(Path::new(&path), RecursiveMode::Recursive).map_err(|e| e.to_string())?;
-    
-    *watcher_state = Some(watcher);
+    WATCHERS.lock().unwrap().insert(window.label().to_string(), watcher);
     Ok(())
 }
 
@@ -457,6 +459,11 @@ async fn get_backend_port(state: State<'_, BackendState>) -> Result<u16, String>
     port.ok_or_else(|| "Backend not ready yet".to_string())
 }
 
+#[tauri::command]
+fn get_backend_token() -> String {
+    SESSION_TOKEN.clone()
+}
+
 const SKIP_DIRS: &[&str] = &[
     ".git", "node_modules", "__pycache__", ".next", "target", "dist", ".vscode", ".idea", "venv", ".venv",
 ];
@@ -547,61 +554,6 @@ async fn get_tree(path: String) -> Result<Value, String> {
     }
 }
 
-fn search_recursive(path: &std::path::Path, re: &regex::Regex, results: &mut Vec<Value>) {
-    if let Ok(entries) = std::fs::read_dir(path) {
-        for entry in entries.flatten() {
-            let entry_path = entry.path();
-            let entry_name = entry_path.file_name().unwrap_or_default().to_string_lossy().to_string();
-            
-            if entry_path.is_dir() {
-                if !SKIP_DIRS.contains(&entry_name.as_str()) {
-                    search_recursive(&entry_path, re, results);
-                }
-            } else {
-                if let Ok(file) = std::fs::File::open(&entry_path) {
-                    let reader = BufReader::new(file);
-                    for (i, line) in reader.lines().enumerate() {
-                        if let Ok(l) = line {
-                            if re.is_match(&l) {
-                                results.push(serde_json::json!({
-                                    "file": entry_path.to_string_lossy().to_string(),
-                                    "line": i + 1,
-                                    "text": l.trim()
-                                }));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[tauri::command]
-async fn search_in_project(path: String, query: String, match_case: bool, use_regex: bool) -> Result<Value, String> {
-    let regex_pattern = if use_regex {
-        query.clone()
-    } else {
-        regex::escape(&query)
-    };
-    
-    let re = regex::RegexBuilder::new(&regex_pattern)
-        .case_insensitive(!match_case)
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let results = tauri::async_runtime::spawn_blocking(move || {
-        let mut res = Vec::new();
-        let root = std::path::PathBuf::from(&path);
-        if root.exists() && root.is_dir() {
-            search_recursive(&root, &re, &mut res);
-        }
-        res
-    }).await.map_err(|e| e.to_string())?;
-
-    Ok(serde_json::json!(results))
-}
-
 #[tauri::command]
 async fn new_window(app: AppHandle) -> Result<(), String> {
     let _ = WebviewWindowBuilder::new(
@@ -620,111 +572,24 @@ async fn new_window(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-struct PtyInstance {
-    master: Box<dyn portable_pty::MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
-    child: Box<dyn portable_pty::Child + Send + Sync>,
-}
-
-lazy_static::lazy_static! {
-    static ref TERMINALS: Arc<Mutex<HashMap<String, PtyInstance>>> = Arc::new(Mutex::new(HashMap::new()));
-}
-
-#[tauri::command]
-async fn create_terminal(app: AppHandle, cwd: Option<String>) -> Result<Value, String> {
-    let pty_system = NativePtySystem::default();
-    let pair = pty_system.openpty(PtySize {
-        rows: 24,
-        cols: 80,
-        pixel_width: 0,
-        pixel_height: 0,
-    }).map_err(|e| e.to_string())?;
-    
-    let mut cmd = CommandBuilder::new(if cfg!(windows) { "powershell.exe" } else { "bash" });
-    if cfg!(windows) {
-        cmd.args(["-NoProfile"]);
-    }
-    if let Some(dir) = cwd {
-        cmd.cwd(dir);
-    }
-    
-    let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
-    let term_id = uuid::Uuid::new_v4().to_string();
-    
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    
-    TERMINALS.lock().unwrap().insert(term_id.clone(), PtyInstance {
-        master: pair.master,
-        writer,
-        child,
-    });
-    
-    let app_clone = app.clone();
-    let term_id_clone = term_id.clone();
-    thread::spawn(move || {
-        let mut buf = [0u8; 1024];
-        while let Ok(n) = reader.read(&mut buf) {
-            if n == 0 { break; }
-            let data = String::from_utf8_lossy(&buf[..n]).to_string();
-            let _ = app_clone.emit(&format!("terminal:data:{}", term_id_clone), data);
-        }
-    });
-    
-    Ok(serde_json::json!({ "id": term_id }))
-}
-
-#[tauri::command]
-async fn write_terminal(id: String, data: String) -> Result<(), String> {
-    if let Some(instance) = TERMINALS.lock().unwrap().get_mut(&id) {
-        let _ = instance.writer.write_all(data.as_bytes());
-    }
-    Ok(())
-}
-
-#[tauri::command]
-async fn resize_terminal(id: String, rows: u16, cols: u16) -> Result<(), String> {
-    if let Some(instance) = TERMINALS.lock().unwrap().get_mut(&id) {
-        let _ = instance.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
-    }
-    Ok(())
-}
-
-#[tauri::command]
-async fn kill_terminal(id: String) -> Result<(), String> {
-    if let Some(mut instance) = TERMINALS.lock().unwrap().remove(&id) {
-        let _ = instance.child.kill();
-    }
-    Ok(())
-}
-
-#[tauri::command]
-async fn read_file(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn write_file(path: String, data: String) -> Result<(), String> {
-    std::fs::write(&path, data).map_err(|e| e.to_string())
-}
-
 #[tauri::command]
 async fn create_folder(path: String) -> Result<(), String> {
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn delete_path(path: String) -> Result<(), String> {
-    let p = std::path::Path::new(&path);
-    if p.is_dir() {
-        std::fs::remove_dir_all(p).map_err(|e| e.to_string())
-    } else {
-        std::fs::remove_file(p).map_err(|e| e.to_string())
-    }
-}
-
-#[tauri::command]
 async fn rename_path(old_path: String, new_path: String) -> Result<(), String> {
+    // std::fs::rename silently replaces an existing file. Only allow that when both
+    // names are the same file, which is how a change of letter case looks on Windows.
+    if std::fs::symlink_metadata(&new_path).is_ok() {
+        let same_file = matches!(
+            (std::fs::canonicalize(&old_path), std::fs::canonicalize(&new_path)),
+            (Ok(a), Ok(b)) if a == b
+        );
+        if !same_file {
+            return Err("A file or folder with this name already exists.".to_string());
+        }
+    }
     std::fs::rename(&old_path, &new_path).map_err(|e| e.to_string())
 }
 
@@ -835,6 +700,7 @@ pub fn run() {
                 // Pass BACKEND_PORT=0 so Python atomically binds a free OS port with zero TOCTOU race.
                 cmd.env("BACKEND_PORT", "0")
                     .env("PYTHONUNBUFFERED", "1")
+                    .env("AERES_SESSION_TOKEN", SESSION_TOKEN.as_str())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped());
 
@@ -896,21 +762,18 @@ pub fn run() {
         })
 
         .invoke_handler(tauri::generate_handler![
-            get_backend_port, get_tree, create_terminal, write_terminal, resize_terminal,
-            kill_terminal, debug_launch, debug_stop, debug_evaluate, search_in_project, watch_project,
-            read_file, write_file, create_folder, delete_path, rename_path, path_exists,
-            new_window, check_diagnostics
+            get_backend_port, get_backend_token, get_tree, terminal::create_terminal,
+            terminal::attach_terminal, terminal::write_terminal, terminal::resize_terminal, terminal::kill_terminal,
+            debug_launch, debug_stop, debug_evaluate, files::search_in_project, watch_project,
+            files::read_file, files::write_file, create_folder, files::delete_path, files::copy_path, files::open_path, rename_path, path_exists,
+            new_window, check_diagnostics, secrets::get_secret, secrets::set_secret
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| match event {
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
                 kill_sidecar_process(app_handle);
-                if let Ok(mut terminals) = TERMINALS.lock() {
-                    for (_, mut pty) in terminals.drain() {
-                        let _ = pty.child.kill();
-                    }
-                }
+                terminal::kill_all();
                 if let Ok(mut processes) = DEBUG_PROCESSES.lock() {
                     for (_, mut p) in processes.drain() {
                         let _ = p.kill();

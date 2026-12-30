@@ -213,62 +213,62 @@ export default function WorkspaceSunburst() {
             </svg>
             Sunburst Matrix
           </h2>
-          <p className="text-slate-500 text-[10px] mt-1 leading-relaxed">Recursive file architecture & size distribution.</p>
+          <p className="text-slate-500 text-[11px] mt-1 leading-relaxed">Recursive file architecture & size distribution.</p>
         </div>
 
         {/* Stats Cards */}
         <div className="grid grid-cols-2 gap-2">
           <div className="bg-slate-900/80 border border-slate-700/40 rounded-xl p-2.5">
-            <div className="text-[8px] text-slate-500 uppercase font-bold tracking-wider">Files</div>
+            <div className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Files</div>
             <div className="text-lg font-black text-white">{stats.files}</div>
           </div>
           <div className="bg-slate-900/80 border border-slate-700/40 rounded-xl p-2.5">
-            <div className="text-[8px] text-slate-500 uppercase font-bold tracking-wider">Directories</div>
+            <div className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Directories</div>
             <div className="text-lg font-black text-white">{stats.dirs}</div>
           </div>
           <div className="bg-slate-900/80 border border-slate-700/40 rounded-xl p-2.5">
-            <div className="text-[8px] text-slate-500 uppercase font-bold tracking-wider">Total Size</div>
+            <div className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Total Size</div>
             <div className="text-lg font-black text-white">
               {stats.totalSize > 1048576 ? (stats.totalSize / 1048576).toFixed(1) + ' MB' : (stats.totalSize / 1024).toFixed(0) + ' KB'}
             </div>
           </div>
           <div className="bg-slate-900/80 border border-slate-700/40 rounded-xl p-2.5">
-            <div className="text-[8px] text-slate-500 uppercase font-bold tracking-wider">Languages</div>
+            <div className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Languages</div>
             <div className="text-lg font-black text-white">{stats.languages}</div>
           </div>
         </div>
 
         {/* Active Node Telemetry */}
         <div className="bg-slate-900/60 p-3 rounded-xl border border-slate-700/40 backdrop-blur-md">
-          <div className="text-[9px] text-slate-500 font-bold uppercase mb-2 tracking-widest">Active Node Telemetry</div>
+          <div className="text-[11px] text-slate-500 font-bold uppercase mb-2 tracking-widest">Active Node Telemetry</div>
           {hoveredNode ? (
             <div className="animate-in fade-in duration-100">
               <div className="text-sm font-black text-white truncate" title={hoveredNode.path}>{hoveredNode.name}</div>
-              <div className="text-[10px] text-[#7C3AED] font-mono mt-0.5 truncate opacity-70">{hoveredNode.path}</div>
+              <div className="text-[11px] text-[#7C3AED] font-mono mt-0.5 truncate opacity-70">{hoveredNode.path}</div>
               
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <div className="bg-[#0a0a12] p-2 rounded-lg">
-                  <div className="text-[8px] text-slate-500 uppercase">Size</div>
-                  <div className="text-[11px] text-white font-bold">{hoveredNode.sizeKB} KB</div>
+                  <div className="text-[10px] text-slate-500 uppercase">Size</div>
+                  <div className="text-[12px] text-white font-bold">{hoveredNode.sizeKB} KB</div>
                 </div>
                 <div className="bg-[#0a0a12] p-2 rounded-lg">
-                  <div className="text-[8px] text-slate-500 uppercase">Type</div>
-                  <div className="text-[11px] text-white font-bold">{hoveredNode.type === 'dir' ? '📁 DIR' : '📄 FILE'}</div>
+                  <div className="text-[10px] text-slate-500 uppercase">Type</div>
+                  <div className="text-[12px] text-white font-bold">{hoveredNode.type === 'dir' ? '📁 DIR' : '📄 FILE'}</div>
                 </div>
               </div>
               
               {hoveredNode.type === 'dir' && (
-                <div className="mt-2 text-[10px] text-slate-400">Contains <span className="text-white font-bold">{hoveredNode.childrenCount}</span> child nodes · depth {hoveredNode.depth}</div>
+                <div className="mt-2 text-[11px] text-slate-400">Contains <span className="text-white font-bold">{hoveredNode.childrenCount}</span> child nodes · depth {hoveredNode.depth}</div>
               )}
             </div>
           ) : (
-            <div className="text-[10px] text-slate-600 italic py-4 text-center">Hover over any ring arc to inspect.</div>
+            <div className="text-[11px] text-slate-600 italic py-4 text-center">Hover over any ring arc to inspect.</div>
           )}
         </div>
 
         {/* Color Legend */}
         <div className="bg-slate-900/40 p-3 rounded-xl border border-slate-700/30">
-          <div className="text-[8px] text-slate-500 font-bold uppercase mb-2 tracking-widest">Language Color Key</div>
+          <div className="text-[10px] text-slate-500 font-bold uppercase mb-2 tracking-widest">Language Color Key</div>
           <div className="grid grid-cols-2 gap-1">
             {[
               { ext: 'JS/JSX', color: '#f7df1e' },
@@ -280,7 +280,7 @@ export default function WorkspaceSunburst() {
               { ext: 'MD',     color: '#0086d4' },
               { ext: 'Dirs',   color: '#7C3AED' },
             ].map(l => (
-              <div key={l.ext} className="flex items-center gap-1.5 text-[9px] text-slate-400">
+              <div key={l.ext} className="flex items-center gap-1.5 text-[11px] text-slate-400">
                 <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: l.color }} />
                 {l.ext}
               </div>

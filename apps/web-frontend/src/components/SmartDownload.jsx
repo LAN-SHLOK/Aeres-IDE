@@ -3,25 +3,21 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import useOSDetection from '../hooks/useOSDetection.js'
 import { redirectToAuthForDownload } from '../utils/authRedirect.js'
 
-const BASE = (import.meta.env.VITE_DOWNLOAD_BASE_URL || 'https://github.com/LAN-SHLOK/Aeres-IDE/releases/download/v0.1.0').replace(/\/$/, '')
+const REPO = import.meta.env.VITE_GITHUB_REPO || 'LAN-SHLOK/Aeres-IDE'
 
-const ARTIFACTS = {
-  mac: 'aeres-ide_0.1.0_x64.dmg',
-  windows: 'Aeres-IDE-Setup-win-x64.exe.msi',
-  linux: 'aeres-ide_0.1.0_amd64.AppImage',
-}
+// v0.1.1 was packaged with private keys inside, so it is never offered
+const WITHDRAWN = ['v0.1.1']
 
-const LABELS = {
-  mac: 'Download for macOS',
-  windows: 'Download for Windows',
-  linux: 'Download for Linux',
-  unknown: 'Download Aeres IDE',
-}
-
-function urlFor(os) {
-  if (!BASE) return null
-  const file = ARTIFACTS[os] || ARTIFACTS.windows
-  return `${BASE}/${file}`
+/** Find the Windows installer of the newest release. Returns null when there is none. */
+async function findInstaller() {
+  const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`)
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
+  for (const release of await res.json()) {
+    if (release.draft || release.prerelease || WITHDRAWN.includes(release.tag_name)) continue
+    const file = release.assets.find((a) => a.name.endsWith('.exe')) || release.assets.find((a) => a.name.endsWith('.msi'))
+    if (file) return file.browser_download_url
+  }
+  return null
 }
 
 export default function SmartDownload({ className = '', large = false, autoStart = false }) {
@@ -29,27 +25,26 @@ export default function SmartDownload({ className = '', large = false, autoStart
   const os = useOSDetection()
   const [downloading, setDownloading] = useState(false)
   const [done, setDone] = useState(false)
+  const [message, setMessage] = useState('')
   const autoFired = useRef(false)
 
-  const runDownload = useCallback(() => {
-    const href = urlFor(os === 'unknown' ? 'windows' : os)
-    if (!href) {
-      console.warn('[SmartDownload] Set VITE_DOWNLOAD_BASE_URL in .env.local')
-      return
-    }
-    const a = document.createElement('a')
-    a.href = href
-    a.rel = 'noopener noreferrer'
-    a.download = ''
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
+  const runDownload = useCallback(async () => {
+    setMessage('')
     setDownloading(true)
-    window.setTimeout(() => {
+    try {
+      const url = await findInstaller()
+      if (url) {
+        window.location.assign(url)
+        setDone(true)
+      } else {
+        setMessage('There is no installer to download yet. Please check back soon.')
+      }
+    } catch {
+      setMessage('Could not reach GitHub. Check your connection and try again.')
+    } finally {
       setDownloading(false)
-      setDone(true)
-    }, 1800)
-  }, [os])
+    }
+  }, [])
 
   useEffect(() => {
     if (!autoStart || !isLoaded || !isSignedIn || autoFired.current) return
@@ -67,7 +62,7 @@ export default function SmartDownload({ className = '', large = false, autoStart
     runDownload()
   }
 
-  const label = LABELS[os] || LABELS.unknown
+  const notWindows = os === 'mac' || os === 'linux'
 
   // 1. Beautiful Isometric 3D coffee-block loader for loading states
   if (!isLoaded) {
@@ -104,33 +99,19 @@ export default function SmartDownload({ className = '', large = false, autoStart
             </svg>
             Starting Download...
           </span>
-        ) : label}
+        ) : 'Download for Windows'}
       </button>
 
       {done && isSignedIn && (
-        <p className="mt-4 text-xs font-sans font-bold text-black/60">
-          <span className="text-emerald-600 font-extrabold">âœ“ Download started.</span> After installing, choose Login via Browser inside Aeres IDE.
+        <p className="mt-4 text-xs font-sans font-bold text-white/70">
+          <span className="text-emerald-400 font-extrabold">Download started.</span> After installing, choose Login via Browser inside Aeres IDE.
         </p>
       )}
 
-      {os === 'unknown' && BASE && (
-        <div className="mt-4 flex flex-wrap gap-4 text-xs font-display">
-          {(['windows', 'mac', 'linux']).map((p) => (
-            <a
-              key={p}
-              href={`${BASE}/${ARTIFACTS[p]}`}
-              className="bg-white border border-white/10 px-3.5 py-1.5 rounded-full text-black hover:bg-[#fae3d9] shadow-[1.5px_1.5px_0px_#000000] no-underline hover:-translate-y-0.5 transition"
-              onClick={(e) => {
-                if (!isSignedIn) {
-                  e.preventDefault()
-                  redirectToAuthForDownload()
-                }
-              }}
-            >
-              {p === 'windows' ? 'Windows' : p === 'mac' ? 'macOS' : 'Linux'}
-            </a>
-          ))}
-        </div>
+      {(message || notWindows) && (
+        <p role="status" className="mt-4 text-xs font-sans font-bold text-white/70">
+          {message || 'Aeres IDE is available for Windows only for now.'}
+        </p>
       )}
     </div>
   )

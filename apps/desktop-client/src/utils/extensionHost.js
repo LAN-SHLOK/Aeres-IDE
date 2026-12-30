@@ -1,7 +1,8 @@
 // Extension Host
-// Evaluates third-party JS securely (as much as possible in this environment)
+// Runs extension code with full access to the app, so the user must allow each extension first
 
 import { useStore } from '../store.js'
+import { isExtensionTrusted } from './extensionTrust.js'
 
 class ExtensionHost {
   constructor() {
@@ -49,7 +50,8 @@ class ExtensionHost {
     try {
       const code = await window.electron.fs.readFile(extPath)
       
-      // Sandbox environment
+      if (!(await isExtensionTrusted(id, code))) return
+
       const module = { exports: {} }
       const context = { subscriptions: [] }
       const api = this.getApi()

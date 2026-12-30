@@ -20,7 +20,7 @@ export default function WorkflowDiagram({ data }) {
     mermaid.initialize({
       startOnLoad: false,
       theme: 'base',
-      securityLevel: 'loose',
+      securityLevel: 'strict',
       fontFamily: '"Outfit", "Inter", sans-serif',
       themeVariables: {
         primaryColor: 'transparent',
@@ -173,13 +173,13 @@ export default function WorkflowDiagram({ data }) {
       <div className="absolute bottom-4 right-4 flex items-end gap-2 z-10">
         <div className="grid grid-cols-3 grid-rows-3 gap-1 bg-slate-800/80 p-1.5 rounded-lg border border-slate-600 shadow-lg backdrop-blur-md">
           <div />
-          <button onClick={() => handlePan(0, 50)} className="flex items-center justify-center p-1 bg-slate-900/50 hover:bg-slate-700 text-slate-300 rounded"><ChevronUp size={14} /></button>
+          <button aria-label="Move up" title="Move up" onClick={() => handlePan(0, 50)} className="flex items-center justify-center p-1 bg-slate-900/50 hover:bg-slate-700 text-slate-300 rounded"><ChevronUp size={14} /></button>
           <div />
-          <button onClick={() => handlePan(50, 0)} className="flex items-center justify-center p-1 bg-slate-900/50 hover:bg-slate-700 text-slate-300 rounded"><ChevronLeft size={14} /></button>
+          <button aria-label="Move left" title="Move left" onClick={() => handlePan(50, 0)} className="flex items-center justify-center p-1 bg-slate-900/50 hover:bg-slate-700 text-slate-300 rounded"><ChevronLeft size={14} /></button>
           <button onClick={handleReset} title="Reset View" className="flex items-center justify-center p-1 bg-slate-900/50 hover:bg-slate-700 text-slate-300 rounded"><RefreshCcw size={12} /></button>
-          <button onClick={() => handlePan(-50, 0)} className="flex items-center justify-center p-1 bg-slate-900/50 hover:bg-slate-700 text-slate-300 rounded"><ChevronRight size={14} /></button>
+          <button aria-label="Move right" title="Move right" onClick={() => handlePan(-50, 0)} className="flex items-center justify-center p-1 bg-slate-900/50 hover:bg-slate-700 text-slate-300 rounded"><ChevronRight size={14} /></button>
           <div />
-          <button onClick={() => handlePan(0, -50)} className="flex items-center justify-center p-1 bg-slate-900/50 hover:bg-slate-700 text-slate-300 rounded"><ChevronDown size={14} /></button>
+          <button aria-label="Move down" title="Move down" onClick={() => handlePan(0, -50)} className="flex items-center justify-center p-1 bg-slate-900/50 hover:bg-slate-700 text-slate-300 rounded"><ChevronDown size={14} /></button>
           <div />
         </div>
         

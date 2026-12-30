@@ -32,7 +32,7 @@ export default function Privacy() {
 
             <h2 className="text-2xl mt-12 mb-6">3. Third-Party Integrations</h2>
             <p>
-              When you use AI features (like the RAG Chat or Catalyst Modernize), your code snippets are sent directly from your machine to Groq (or your configured LLM provider). Aeres acts only as a local proxy and does not intercept, store, or monitor these API calls. You are subject to the privacy policies of the API providers you connect to.
+              When you use AI features (like the RAG Chat or Catalyst Modernize), your code snippets are sent directly from your machine to the AI service you chose (for example Groq). Aeres acts only as a local proxy and does not intercept, store, or monitor these API calls. You are subject to the privacy policies of the API providers you connect to. Dependency Radar sends package names and versions to npm, PyPI and OSV. Sign-in on this website is handled by Clerk.
             </p>
             
             <h2 className="text-2xl mt-12 mb-6">4. Local Storage</h2>

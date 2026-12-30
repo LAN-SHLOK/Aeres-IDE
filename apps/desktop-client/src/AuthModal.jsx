@@ -18,6 +18,7 @@ export default function AuthModal({ onCheckAgain }) {
     // Opens the web app auth page directly in the default browser so the user gets redirected back via aeres://
     const baseUrl = (import.meta.env.VITE_WEB_URL || 'https://aeres-ide-web-frontend.vercel.app').replace(/\/$/, '')
     const authUrl = `${baseUrl}/auth?source=ide`
+    e?.auth?.startLogin?.()
     if (e?.fs?.openExternal) {
       await e.fs.openExternal(authUrl)
     } else {

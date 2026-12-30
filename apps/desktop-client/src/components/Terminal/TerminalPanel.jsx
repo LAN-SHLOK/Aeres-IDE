@@ -89,14 +89,9 @@ export default function TerminalPanel({ terminalId, isActive }) {
       e.terminal.write(terminalId, data)
     })
 
-    // Forward pty output → xterm
-    const unlistenData = e.terminal.onData(terminalId, (data) => {
-      xterm.write(data)
-    })
-
-    // Handle pty exit
-    const unlistenExit = e.terminal.onExit(terminalId, ({ exitCode }) => {
-      xterm.writeln(`\r\n\x1b[90m[Process exited with code ${exitCode}]\x1b[0m`)
+    // Output from the start: the panel may have been closed and opened again
+    const detach = e.terminal.attach(terminalId, (data) => xterm.write(data), (code) => {
+      xterm.writeln(`\r\n\x1b[90m[The program ended with code ${code}. Close this tab or open a new terminal.]\x1b[0m`)
     })
 
     // Initial fit after a short delay to ensure the container has its final layout
@@ -129,8 +124,7 @@ export default function TerminalPanel({ terminalId, isActive }) {
     return () => {
       clearTimeout(resizeTimer)
       resizeObserver.disconnect()
-      if (unlistenData) unlistenData()
-      if (unlistenExit) unlistenExit()
+      detach()
       xterm.dispose()
       attachedRef.current = false
     }

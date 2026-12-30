@@ -20,27 +20,34 @@ export default function Security() {
           </div>
 
           <div className="prose prose-invert prose-p:text-white/70 prose-p:font-semibold prose-p:leading-relaxed prose-headings:font-display prose-headings:font-black prose-a:text-[#2dd4bf] max-w-none">
-            <h2 className="text-2xl mt-12 mb-6">1. Local Host Binding</h2>
+            <h2 className="text-2xl mt-12 mb-6">1. Local backend</h2>
             <p>
-              The Python FastAPI sidecar runs strictly on <code>127.0.0.1</code>. It uses aggressive CORS validation (`allow_origin_regex`) ensuring that only the Tauri IPC (`tauri://localhost`) and the local React frontend can access its API endpoints.
+              The Python backend listens only on <code>127.0.0.1</code>. Each time the app starts it creates a new secret, and the backend refuses requests that do not carry it. Requests from web pages are refused as well.
             </p>
 
-            <h2 className="text-2xl mt-12 mb-6">2. API Key Storage</h2>
+            <h2 className="text-2xl mt-12 mb-6">2. Keys and login</h2>
             <p>
-              When you provide a Groq API key (or any other provider key), it is saved directly to your OS-native user data directory using the `platformdirs` python library (e.g., `%APPDATA%` on Windows, `~/.config/` on Linux/macOS). 
-            </p>
-            <p>
-              Keys are never committed to your repository. Furthermore, when querying endpoints to check key status, the backend masks the key in the response (e.g. `gsk_***x8`), preventing frontend XSS attacks from extracting it.
+              Your AI key, Git token and login are kept in the Windows Credential Manager. If you run the backend from source, keys in its <code>.env</code> or <code>config.env</code> file are plain text, so protect those files yourself.
             </p>
 
-            <h2 className="text-2xl mt-12 mb-6">3. Proxy & CORS Bypass</h2>
+            <h2 className="text-2xl mt-12 mb-6">3. What leaves your computer</h2>
             <p>
-              The built-in API Sandbox leverages the `http://127.0.0.1:8008/api/proxy/` endpoint to make external HTTP requests. This architecture prevents browser-enforced CORS issues without requiring you to run dangerous browser flags, ensuring your main browser environment remains isolated.
+              AI features send your question and the related code to the AI service you chose. Dependency Radar sends package names and versions to npm, PyPI and OSV. Sign-in uses Clerk. We do not collect usage data.
             </p>
-            
-            <h2 className="text-2xl mt-12 mb-6">4. Terminal Sandbox</h2>
+
+            <h2 className="text-2xl mt-12 mb-6">4. The AI agent</h2>
             <p>
-              The integrated terminal uses Tauri's OS-native bindings to spawn a PTY (pseudo-terminal). Web processes cannot execute arbitrary shell scripts without explicitly passing through the Tauri Rust backend, heavily mitigating RCE (Remote Code Execution) vulnerabilities compared to electron-based alternatives.
+              The agent shows you each file edit and each terminal command, and waits for your approval before doing it. It can read files only inside the open project.
+            </p>
+
+            <h2 className="text-2xl mt-12 mb-6">5. Things to be careful with</h2>
+            <p>
+              Aeres IDE is not a sandbox. The terminal, the Run button, the debugger and extensions run with your own Windows permissions, so open only projects you trust. Extensions ask for permission before they run for the first time.
+            </p>
+
+            <h2 className="text-2xl mt-12 mb-6">6. Report a problem</h2>
+            <p>
+              Please report security problems privately through the Security tab of our GitHub repository, not in a public issue.
             </p>
           </div>
         </motion.div>

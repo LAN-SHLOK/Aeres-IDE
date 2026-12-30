@@ -7,14 +7,12 @@ import asyncio
 from typing import AsyncGenerator
 
 from app.agents.anomaly_detector import detect_language, traverse_and_flag
-from app.rag_engine.groq_gateway import (
+from app.rag_engine.ai_gateway import (
     assemble_strict_prompt,
     generate_modernize_rule,
     enforce_syntax_only
 )
-from app.rag_engine.vector_db import query_relevant_fix, store_migration_context
-from app.scrapers.doc_crawler import crawl_and_extract, filter_migration_syntax, resolve_doc_url
-from app.scrapers.text_processor import chunk_for_vectorization
+from app.rag_engine.vector_db import query_relevant_fix
 
 import ast
 try:
@@ -98,8 +96,22 @@ def get_folder_structure(file_path: str) -> str:
         return ""
 
 
+# First word of a rule's docs_query -> name of the saved guide
+_GUIDE_NAMES = {"node.js": "node", "next.js": "next", "ruby": "rails"}
+
+
+def _guides_for(docs_query: str) -> list:
+    """Only the guide of the right language or framework, so React advice never reaches a Go file."""
+    topic = docs_query.lower().split()[0] if docs_query.split() else ""
+    return [_GUIDE_NAMES.get(topic, topic)] if topic and topic != "migrate" else []
+
+
+def _keep_last_newline(original: str, rewritten: str) -> str:
+    return rewritten + "\n" if original.endswith("\n") and not rewritten.endswith("\n") else rewritten
+
+
 async def run_modernize_pipeline(
-    file_content: str, file_path: str, dep_name: str = None, api_key: str = None
+    file_content: str, file_path: str, dep_name: str = None
 ) -> AsyncGenerator[str, None]:
     """Run the modernization pipeline using AST Rule Generation."""
     language = detect_language(file_path)
@@ -132,10 +144,14 @@ File:
 ```
 """
         
-        raw_content = await generate_modernize_rule(prompt, api_key=api_key)
+        try:
+            raw_content = await generate_modernize_rule(prompt)
+        except Exception as e:
+            yield json.dumps({"type": "error", "message": f"Modernize failed: {e}"})
+            return
         new_file_content = enforce_syntax_only(raw_content)
         
-        if not new_file_content or new_file_content.strip() == "NO_DEPRECATIONS" or "NO_DEPRECATIONS" in new_file_content:
+        if not new_file_content or "NO_DEPRECATIONS" in new_file_content[:200]:
             yield json.dumps({
                 "type": "no_deprecations"
             })
@@ -147,17 +163,20 @@ File:
             "source_url": "AI Detection",
         })
         
-        yield json.dumps({"type": "code_chunk", "content": new_file_content})
+        yield json.dumps({"type": "code_chunk", "content": _keep_last_newline(file_content, new_file_content)})
         yield json.dumps({"type": "done"})
         return
 
     current_content = file_content
     folder_structure = await asyncio.to_thread(get_folder_structure, file_path)
 
-    for flag in flags:
+    # Each step rewrites the whole file, so handle a pattern once even if it appears on many lines
+    unique_flags = list({flag.function_name: flag for flag in reversed(flags)}.values())[::-1]
+    for flag in unique_flags:
         try:
             # ONLY use offline VectorDB populated by the cron_scraper
-            rag_results = await asyncio.to_thread(query_relevant_fix, flag.function_name)
+            rag_results = await asyncio.to_thread(query_relevant_fix, flag.docs_query or flag.function_name,
+                                                  packages=_guides_for(flag.docs_query))
             context = "\n\n".join(r["document"] for r in rag_results if r.get("document"))
             
             source_url = ""
@@ -174,25 +193,18 @@ File:
             })
 
             # Get the fully modernized file from the LLM
-            raw_content = await generate_modernize_rule(prompt, api_key=api_key)
+            raw_content = await generate_modernize_rule(prompt)
             new_file_content = enforce_syntax_only(raw_content)
             
             if new_file_content:
-                current_content = new_file_content
+                current_content = _keep_last_newline(file_content, new_file_content)
 
             yield json.dumps({"type": "code_chunk", "content": current_content})
 
         except Exception as e:
             import traceback
             traceback.print_exc()
-            yield json.dumps({
-                "type": "flag_found",
-                "flag": flag.model_dump(),
-                "source_url": "",
-            })
-            yield json.dumps({
-                "type": "code_chunk",
-                "content": current_content,
-            })
+            yield json.dumps({"type": "error", "message": f"Modernize failed: {e}"})
+            return
 
     yield json.dumps({"type": "done"})

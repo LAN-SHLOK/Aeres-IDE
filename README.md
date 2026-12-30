@@ -15,9 +15,9 @@
   </p>
 
   <h3>
-    <a href="https://github.com/LAN-SHLOK/Aeres-IDE/releases/download/v0.1.0/Aeres-IDE-Setup-win-x64.exe.msi" style="text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 8px;">
+    <a href="https://github.com/LAN-SHLOK/Aeres-IDE/releases/latest" style="text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 8px;">
       <img src="https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/download.svg" width="24" height="24" alt="Download" />
-      Download Aeres IDE for Windows (v0.1.0)
+      Download Aeres IDE for Windows
     </a>
   </h3>
 </div>
@@ -26,7 +26,7 @@
 
 ## What is Aeres IDE?
 
-Aeres is not just a text editor—it is an **agentic developer workspace**. By deeply integrating autonomous LLM agents (powered by Groq) with an ultra-fast local architecture (Rust + Tauri), Aeres allows you to automatically refactor, modernize, trace, debug, and understand massive codebases at the speed of thought.
+Aeres is not just a text editor—it is an **agentic developer workspace**. By deeply integrating autonomous LLM agents (running on the AI service you choose: Groq, Anthropic, OpenAI, Google Gemini, OpenRouter, Ollama on your own PC, or another OpenAI-compatible one) with an ultra-fast local architecture (Rust + Tauri), Aeres allows you to automatically refactor, modernize, trace, debug, and understand massive codebases at the speed of thought.
 
 Unlike traditional IDEs that bolt on AI as an afterthought, Aeres was built from the ground up with agentic AI at its core—where agents can read, plan, and write code autonomously while you stay in full control.
 
@@ -35,25 +35,25 @@ Unlike traditional IDEs that bolt on AI as an afterthought, Aeres was built from
 ## Core Features
 
 ### Temporal Lens
-A blazing-fast, language-agnostic profiling engine that automatically tracks execution latency per function. Supports Python (`cProfile`), JavaScript/TypeScript (`--cpu-prof`), and Java. Profiling data persists across runs, building a rolling 20-run history so you can spot performance regressions over time.
+Tracks how long each function takes when you run a file. Supports Python (`cProfile`) and JavaScript/TypeScript (`--cpu-prof`). Profiling data persists across runs, building a rolling 20-run history so you can spot performance regressions over time.
 
 ### Causal Maps & Architecture Visualizer
 Visually trace dependency trees, logic flows, and architecture across your entire project using interactive node-based graphs (D3 + dagre). The **Architecture Visualizer** generates full project blueprints, while **Causal Blame Maps** trace the git blame chain of any function to understand *who changed what and why*.
 
 ### Autonomous Modernization (Agentic AI)
-The **Modernize** engine is the only agent in Aeres with write-access to your codebase. While other agents strictly read and analyze code, the Modernize engine can autonomously write and refactor code directly into your files using high-speed unified diffs. Powered by a full agentic loop, it executes your refactoring plans safely and autonomously.
+The **Modernize** engine rewrites old API usage across several files and shows the changes as diffs. The chat **Agent** can also edit files and run terminal commands, but it shows you each edit or command first and waits for your approval.
 
 ### Native LSP Integration
-Rich autocomplete, hover docs, signature help, and instant syntax diagnostics for JavaScript, TypeScript, Python, Rust, Go, C++, and more—all proxied through a local LSP WebSocket bridge with proper lifecycle management.
+Autocomplete, hover docs and go to definition. JavaScript and TypeScript use Monaco, Python uses Jedi (included), and Go, Rust and C/C++ use `gopls`, `rust-analyzer` or `clangd` when they are installed.
 
 ### Health Scanner & Dependency Radar
-AI-powered project health analysis that scans for deprecated APIs, security vulnerabilities, outdated dependencies, and code smells. The **Dependency Radar** visualizes your dependency tree, checks for CVEs, and offers one-click auto-fix suggestions.
+AI-powered project health analysis that scans for deprecated APIs, security vulnerabilities, outdated dependencies, and code smells. The **Dependency Radar** visualizes your dependency tree, checks for CVEs, and marks packages it could not check.
 
 ### Contract Snapshots
-Runtime behavior observation engine that records function inputs/outputs during execution and uses AI to generate unit tests and behavioral contracts from real runtime data.
+Records the inputs and outputs of Python functions during a real run and creates tests from them. For other languages, AI writes the test from the source code, and Aeres tells you so.
 
 ### Integrated Debugger (DAP)
-Full-featured graphical debugger for Node.js and Python with breakpoints, step-over/step-into/step-out, variable inspection, call stack navigation, and a debug console—all powered by the Debug Adapter Protocol (DAP) over WebSocket.
+Graphical debugger for Python (needs `pip install debugpy`) with breakpoints, step-over/step-into/step-out, variable inspection, call stack navigation, and a debug console—all powered by the Debug Adapter Protocol (DAP) over WebSocket.
 
 ### Database Viewer
 Open and browse `.db` and `.sqlite` files directly inside the IDE with a rich table viewer—no external tools needed.
@@ -62,7 +62,7 @@ Open and browse `.db` and `.sqlite` files directly inside the IDE with a rich ta
 One-click Live Server for HTML files (auto-installs via `npx`), with an embedded browser preview panel. Smart project detection: automatically uses `python manage.py runserver` for Django projects or `npm run dev` for Node.js frameworks when you hit Run.
 
 ### Command Palette & Quick Open
-VS Code-style `Ctrl+Shift+P` command palette with 50+ registered commands, fuzzy file search (`Ctrl+P`), and customizable keybindings.
+VS Code-style `Ctrl+Shift+P` command palette with every menu command, fuzzy file search (`Ctrl+P`), and customizable keybindings.
 
 ---
 
@@ -86,7 +86,7 @@ graph TD
 
     subgraph Backend["Python FastAPI Backend"]
         direction TB
-        API["REST API Layer<br/>(22 endpoint modules)"]
+        API["REST API Layer<br/>(REST and WebSocket)"]
         
         subgraph Agents["AI Agent System"]
             AgentLoop["Modernize<br/>(Write-Access Agent)"]
@@ -100,8 +100,8 @@ graph TD
         subgraph Intelligence["Code Intelligence"]
             LSP["LSP WebSocket Bridge"]
             RAG["RAG Engine<br/>(ChromaDB + Embeddings)"]
-            Groq["Groq LLM Gateway<br/>(GPT OSS 120 B)"]
-            TreeSitter["Tree-Sitter AST Parsers"]
+            AI["AI Gateway<br/>(Groq, Anthropic, OpenAI, Google,<br/>OpenRouter, Ollama)"]
+            AstParser["Python AST parser"]
         end
 
         subgraph Services["Services"]
@@ -113,8 +113,8 @@ graph TD
     end
 
     subgraph Security["Security Layer"]
-        CORS["Strict CORS Policy<br/>(localhost only)"]
-        Auth["Clerk JWT Auth<br/>(RS256 JWKS)"]
+        CORS["Per-start secret + origin check"]
+        Trust["Folder trust question"]
     end
 
     UI <-->|Tauri IPC Commands| FS
@@ -138,8 +138,8 @@ graph TD
 | **Desktop Shell** | Rust + Tauri v2 | Native OS integration, PTY terminals, file watcher, syntax checking, window management |
 | **Frontend UI** | React + Vite + Monaco | Code editor, terminal tabs, panels, overlays, D3 visualizations, command palette |
 | **AI Backend** | Python + FastAPI + Uvicorn | All AI agents, LSP bridge, RAG engine, git operations, profiling, database viewer |
-| **Authentication** | Clerk (JWT RS256) | Web portal login. The local backend verifies tokens only when `CLERK_JWT_ISSUER` is set; the installer does not set it |
-| **Security** | CORS regex whitelist | Blocks drive-by attacks from malicious websites targeting the local backend |
+| **Authentication** | Clerk | Web portal login. The local backend does not check it; it is protected by the per-start secret below |
+| **Security** | Per-start secret and origin check | Only the Aeres window can use the local backend; websites and other programs are refused |
 
 ---
 
@@ -167,9 +167,9 @@ Aeres-IDE/
 │   ├── python-backend/          # FastAPI AI engine
 │   │   ├── app/
 │   │   │   ├── agents/          # Agentic loop, health agent, dep scanner, etc.
-│   │   │   ├── api/endpoints/   # 22 REST/WebSocket endpoint modules
+│   │   │   ├── api/endpoints/   # REST/WebSocket endpoint modules
 │   │   │   ├── core/            # Config, security (JWT), file watcher
-│   │   │   ├── rag_engine/      # ChromaDB vector store, Groq gateway
+│   │   │   ├── rag_engine/      # ChromaDB vector store, AI gateway
 │   │   │   └── scrapers/        # Documentation scraper with cron
 │   │   └── main.py              # Uvicorn entry point
 │   │
@@ -195,7 +195,7 @@ Install these **before** running the setup steps (open a new terminal afterward 
   - *Windows:* **C++ Build Tools** ([download](https://visualstudio.microsoft.com/visual-cpp-build-tools/), check **"Desktop development with C++"**) and [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) (pre-installed on Windows 10/11).
   - *macOS:* `xcode-select --install`
   - *Linux:* WebKit/GTK dev packages for your distro
-- **API Keys:** [Groq](https://console.groq.com/keys) (required for AI) and [Clerk](https://dashboard.clerk.com/) (required for Web Portal login). Optional: [Google AI](https://aistudio.google.com/apikey), [GitHub Token](https://github.com/settings/tokens).
+- **API Keys:** a key of any supported AI service, for example a free one from [Groq](https://console.groq.com/keys) (not needed with Ollama), and [Clerk](https://dashboard.clerk.com/) (only for Web Portal login).
 
 Quick check (run in a new terminal):
 ```bash
@@ -224,30 +224,21 @@ git --version && node -v && npm -v && python --version && cargo --version && rus
 
    - **`apps/python-backend/.env`**
      ```env
-     GROQ_API_KEY=your_groq_key
-     IDE_DIAGRAM_ENGINE=your_groq_key   # optional, falls back to GROQ_API_KEY
-     GOOGLE_API_KEY=                    # optional
-     GITHUB_TOKEN=                      # optional
-     CLERK_JWT_ISSUER=                  # optional (leave empty for local dev bypass)
-     CLERK_SECRET_KEY=                  # optional
-     # DEBUG_SKIP_AUTH=True             # optional, skips JWT checks locally
+     GROQ_API_KEY=your_groq_key         # optional: you can also choose a service and key in Settings > AI
      # Optional overrides (have defaults): BACKEND_PORT, CHROMA_DB_PATH,
      # EMBEDDING_CACHE, EMBEDDING_MODEL, GROQ_MODEL, GROQ_CHAT_MODEL,
-     # GROQ_FAST_MODEL, GROQ_VISION_MODEL, MAX_SCRAPE_PAGES, CHUNK_SIZE, CHUNK_OVERLAP
+     # GROQ_FAST_MODEL, GROQ_VISION_MODEL
      ```
    - **`apps/web-frontend/.env.local`**
      ```env
      VITE_CLERK_PUBLISHABLE_KEY=pk_test_your_clerk_key
      VITE_API_URL=http://127.0.0.1:8008
-     VITE_DOWNLOAD_BASE_URL=https://github.com/LAN-SHLOK/Aeres-IDE/releases/download/v0.1.0
      VITE_GITHUB_REPO=LAN-SHLOK/Aeres-IDE
      ```
    - **`apps/desktop-client/.env`** *(optional)*
      ```env
-     VITE_CLERK_PUBLISHABLE_KEY=pk_test_your_clerk_key
-     # VITE_WEB_URL=http://localhost:5173
+     VITE_WEB_URL=http://localhost:5173   # use your local login page
      ```
-     *(Ignore `apps/desktop-client/.env.example` — it currently lists backend keys by mistake.)*
 
 4. **Create the backend resource placeholder (first-time clone only)**
 
@@ -279,7 +270,6 @@ git --version && node -v && npm -v && python --version && cargo --version && rus
 - **`npm run dev:all` fails with script not found** → Make sure you are in the root `Aeres-IDE/` folder (`cd ../..`).
 - **Missing `resources/backend/**/*`** → Run step 4 above (or `.\build_aeres.ps1` for a real build).
 - **Port `8008` already in use** → Stop any manually started backend before running `npm run dev:all`.
-- **`vscode-ripgrep` HTTP 403 during `npm install`** → Run `npm install --ignore-scripts`, download `ripgrep-v13.0.0-4-x86_64-pc-windows-msvc.zip` from [microsoft/ripgrep-prebuilt](https://github.com/microsoft/ripgrep-prebuilt/releases/download/v13.0.0-4/ripgrep-v13.0.0-4-x86_64-pc-windows-msvc.zip) into `$env:TEMP\vscode-ripgrep-cache-1.13.2\`, then run `node node_modules\vscode-ripgrep\lib\postinstall.js`, `node node_modules\esbuild\install.js`, `node node_modules\electron\install.js`, and `node scripts\prebuild.js` + `node scripts\post-install.js` inside `node_modules\node-pty`.
 - **Login "Open Aeres IDE" button does nothing** → Both the **downloaded installer** (new builds) and **running locally** (`npm run dev:all`) now register the `aeres://` link automatically when the app starts — no manual setup needed. Only the older `v0.1.0` installer had a config bug that broke it.
 
 ---
@@ -309,7 +299,8 @@ Aeres includes a powerful **Catalyst** feature designed for rapid project onboar
 ### 2. Autonomous Agent Workflow
 Aeres separates intelligent analysis from autonomous execution to keep you safely in control:
 * **Health Scanner (Read-Only):** The scanner analyzes your entire workspace for deprecated APIs, security flaws, and code smells, giving you a comprehensive report of issues. It does *not* modify your code.
-* **Modernize (Write-Access):** This is the only engine with permission to edit files. Once a refactoring plan is approved, the Modernize engine autonomously streams multi-file code edits directly into your editor using our custom unified diff applicator.
+* **Modernize (Write-Access):** Rewrites files after you approve the plan, and shows the changes as diffs.
+* **Agent (Write-Access, asks first):** Can edit files and run commands. You approve each one.
 
 ### 3. Smart Gitignore & Extensions
 Aeres features a rich extension ecosystem right out of the box:
@@ -318,9 +309,9 @@ Aeres features a rich extension ecosystem right out of the box:
 
 ### 4. Context-Aware Codebase Q&A (RAG)
 When working in a massive, unfamiliar codebase:
-* The Python backend automatically chunks and embeds your project files using **Tree-Sitter ASTs**.
+* The Python backend automatically chunks and embeds your project files (by function for Python, in blocks of 50 lines for other languages).
 * It stores these embeddings locally in **ChromaDB**.
-* You can ask questions like *"Where is the auth middleware defined?"* and the Groq LLM will answer with exact file references and code snippets, fully aware of your local context.
+* You can ask questions like *"Where is the auth middleware defined?"* and the AI will answer using the code it found. Check important answers, because AI can be wrong.
 
 ### 5. Visual Architecture Mapping
 Understanding project structure is no longer just reading folders:
@@ -333,8 +324,8 @@ Understanding project structure is no longer just reading folders:
 
 ### 7. Standalone Desktop Experience
 * Despite heavy AI and Python backend requirements, Aeres ships as one Windows installer built with Tauri and PyInstaller. No Docker containers or setup scripts: the editor, terminal and AI backend are included.
-* **What needs internet:** AI features call Groq with your own API key, login uses the web portal, and the first codebase Q&A downloads a small embedding model.
-* **What needs extra tools:** language features use the toolchains on your machine: Node.js for JavaScript/TypeScript, Python with `debugpy` for Python debugging, and `gopls`, `rust-analyzer` or `clangd` for Go, Rust and C/C++.
+* **What needs internet:** AI features call the service you choose with your own API key (Ollama runs on your PC), login uses the web portal, and the first codebase Q&A downloads a small embedding model.
+* **What needs extra tools:** language features use the toolchains on your machine: Node.js for JavaScript/TypeScript (the language server itself is included), Python with `debugpy` for Python debugging, and `gopls`, `rust-analyzer` or `clangd` for Go, Rust and C/C++.
 
 ---
 
@@ -366,39 +357,19 @@ Building a full IDE from scratch surfaces brutal, real-world bugs that no tutori
 
 **Problem:** Opening a large project like a `node_modules` folder would freeze the React frontend completely. The entire DOM tree was trying to render thousands of file nodes simultaneously.
 
-**Root Cause:** The `FileTree.jsx` component was mapping over the entire directory array and rendering every single node to the DOM, even if they were off-screen. Furthermore, typing in the editor caused the global state to update, triggering a full re-render of the massive tree.
+**Root Cause:** The file scanner returned every file, and the tree tried to show them all.
 
-**Fix:** 
-1. We wrapped individual file and folder components in `React.memo` so they only re-render if their specific props (like expansion state) change.
-2. The Rust file scanner skips heavy folders such as `node_modules` and stops at 10,000 entries.
+**Fix:** The Rust file scanner skips heavy folders such as `node_modules` and stops at 10,000 entries.
 
 ---
 
-### 4. FastAPI AST Parsing Memory Leaks
-
-**Problem:** The Python backend would slowly consume gigs of RAM over time when the `Codebase RAG Agent` parsed thousands of ASTs (Abstract Syntax Trees) for embedding generation.
-
-**Root Cause:** AST objects in Python can be massive. We were storing them in global dictionaries acting as unbounded caches without eviction policies, and circular references were preventing Python's Garbage Collector from freeing the memory.
-
-**Fix:** We used Python's built-in `tracemalloc` to trace memory allocations and identify the zombie objects. We replaced the unbounded dictionaries with `lru_cache` (Least Recently Used) and explicitly broke circular references using `weakref`.
-
----
-
-### 5. Algorithmic Circular Dependency Detection
-
-**Problem:** We needed a way for the IDE to warn developers if they accidentally created circular imports in their Python code without actually executing the user's code.
-
-**Solution:** We built a static analysis engine using Graph Theory. The AST parser extracts all import statements to build an adjacency list (File A -> File B). We then run a Depth-First Search (DFS) on the graph. By keeping track of a "currently in recursion stack" set, if the DFS encounters a node already in the stack, we flag it as a circular dependency and surface it to the UI.
-
----
-
-### 6. CORS Wildcard: The Silent Security Hole
+### 4. CORS Wildcard: The Silent Security Hole
 
 **Problem:** During local testing, the backend was configured with `allow_origins=["*"]`, meaning *any website on the internet* could make requests to the local IDE backend.
 
 **Risk:** If a developer had the IDE running locally and visited a malicious website in their browser, that site's JavaScript could silently read the developer's source code or exfiltrate API keys via local endpoints.
 
-**Fix:** Replaced `allow_origins=["*"]` with a strict `allow_origin_regex` that only permits `http://localhost:*`, `http://127.0.0.1:*`, and `tauri://localhost` (the Tauri desktop app's secure origin).
+**Fix:** The backend accepts only the Tauri window's own origin. CORS alone does not stop WebSockets or other programs, so the app also creates a new secret at every start and the backend refuses requests without it.
 
 ---
 
@@ -406,17 +377,22 @@ Building a full IDE from scratch surfaces brutal, real-world bugs that no tutori
 
 | Concern | Mitigation |
 |---------|-----------|
-| **CORS** | Strict regex whitelist—only `localhost`, `127.0.0.1`, and `tauri://localhost` origins allowed |
-| **Authentication** | Clerk JWT (RS256) with JWKS auto-rotation. Dev mode gracefully degrades to a local stub user |
-| **API Keys** | Stored in user-specific `config.env` (via `platformdirs`), never committed to git. Masked in UI responses |
-| **File Access** | All file operations go through Tauri's IPC bridge with OS-native permissions |
-| **Terminal** | Native PTY via `portable-pty`—no shell injection possible through the UI |
-| **WebSocket** | LSP and DAP WebSocket connections are scoped to `127.0.0.1` only |
+| **Backend access** | Listens on `127.0.0.1` only. HTTP and WebSocket requests need the Tauri origin and a secret created at every start |
+| **Keys and login** | AI key, Git token and login are kept in the system password store (Windows Credential Manager). A `.env` or `config.env` file you create yourself is plain text |
+| **AI agent** | File access stays inside the open project. Edits and commands need your approval |
+| **Web content** | AI replies are cleaned before display, and a content security policy blocks injected scripts |
+| **Extensions** | Ask for permission before their code runs for the first time |
+
+Aeres is not a sandbox: the terminal, Run, the debugger and extensions use your own permissions. Open only projects you trust.
 
 ---
 
 ## Contributing
 Contributions, issues, and feature requests are welcome!
+
+## License
+
+MIT, see [LICENSE](LICENSE).
 
 ---
 <div align="center">
