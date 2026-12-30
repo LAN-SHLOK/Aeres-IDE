@@ -134,3 +134,36 @@ def test_long_file_can_be_read_in_parts(tmp_path):
         seen += [line for line in part.split("\n") if line.startswith("line ")]
         start = int(part.split("start_line=")[1].split(" ")[0]) if "start_line=" in part else 0
     assert seen == [f"line {i}" for i in range(1, 2001)]
+
+
+# AI-30: Gemini 3 needs the thought signature of each tool call back in the next request.
+def test_tool_call_extras_go_back_to_the_ai(groq_server, tmp_path):
+    first = says(tool="list_directory", path=".")
+    def with_signature(request):
+        status, headers, body = first(request)
+        body["choices"][0]["message"]["tool_calls"][0]["extra_content"] = {"google": {"thought_signature": "SIG-123"}}
+        return status, headers, body
+    groq_server.replies = [with_signature, says("done")]
+    steps = run(tmp_path)
+    assert texts(steps, "message") == ["done"]
+    sent = [m for m in groq_server.requests[1]["messages"] if m.get("tool_calls")][0]["tool_calls"][0]
+    assert sent["extra_content"] == {"google": {"thought_signature": "SIG-123"}}
+    assert sent["function"]["name"] == "list_directory"
+
+
+# AI-29: an account without credit is reported at once, not waited on like a rate limit.
+@pytest.mark.parametrize("status, message, code", [
+    (429, "You exceeded your current quota, please check your plan and billing details.", "insufficient_quota"),
+    (402, "Insufficient Balance", None),
+    (400, "Your credit balance is too low to access the Anthropic API.", None),
+])
+def test_no_credit_is_reported_at_once(groq_server, tmp_path, status, message, code):
+    import time
+    body = {"error": {"message": message, "type": "insufficient_quota", "code": code}}
+    groq_server.replies = [lambda request: (status, {}, body)] * 5
+    started = time.monotonic()
+    steps = run(tmp_path)
+    assert time.monotonic() - started < 5
+    assert len(groq_server.requests) == 1
+    assert "no credit left" in texts(steps, "error")[0]
+    assert not any("Continuing by itself" in t for t in texts(steps, "thinking"))

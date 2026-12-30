@@ -5,6 +5,18 @@ import { baseName, isAbsolutePath, isDatabaseFile, pathKey, samePath, sameText }
 import { isTrusted } from './utils/trust.js'
 
 let _tabIdCounter = 0
+let _jumpCounter = 0
+
+// Sidebar views that take the whole width, so the chat panel is not shown next to them
+export const FULL_WIDTH_VIEWS = ['radar', 'sunburst', 'preview', 'api']
+// Views shown in place of the editor. Opening a file leaves them, or the file stays hidden (UI-28)
+export const EDITOR_COVERING_VIEWS = ['radar', 'perf', 'arch', 'sunburst', 'preview', 'api']
+
+/** The part of the state that makes the editor visible again */
+const showEditor = (s) => ({
+  ...(EDITOR_COVERING_VIEWS.includes(s.activeSidebarTab) ? { activeSidebarTab: 'files' } : {}),
+  ...(s.activeRightTab === 'causemap' ? { activeRightTab: 'chat' } : {}),
+})
 
 export const useStore = create(
   persist(
@@ -26,6 +38,18 @@ export const useStore = create(
       fileClipboard: null, // { path, name, cut } from the Explorer menu
       explorerOpenPaths: [], // array of paths to keep expanded
       setRootPath: (p) => set({ rootPath: p }),
+      // Another folder is opened: nothing of the old project may stay (UI-31)
+      resetProjectState: (root) => set({
+        rootPath: root, fileTree: null, comparePath: null, fileClipboard: null, explorerOpenPaths: [],
+        tabs: [], activeTabId: null, recentlyClosedTabs: [], batchModernizeState: null,
+        terminals: [], activeTerminalId: null,
+        diagnostics: {}, healthScore: null, healthIssues: [], healthCoverage: null,
+        gitStatus: { branch: '', files: [], ahead: 0, behind: 0 }, gitTask: null, gitRequest: null, causalTarget: null,
+        breakpoints: {}, callStack: [], variables: { locals: [], watch: [] }, debugSession: null, debugState: 'idle',
+        chatMessages: [], agentMessages: [], agentSteps: [], agentChanges: [], pendingConfirm: null,
+        chatRequests: [], chatAbort: null, agentRunning: false,
+        availableEnvironments: [], activeEnvironment: null, currentSessionName: 'No Session',
+      }),
       setFileTree: (t) => set({ fileTree: t }),
       setComparePath: (p) => set({ comparePath: p }),
       toggleExplorerOpenPath: (path, forceOpen) => set((s) => {
@@ -56,22 +80,26 @@ export const useStore = create(
 
       openTab: (file) => {
         const state = get()
+        // A place to show once: Go to Definition, a search result, a breakpoint. A new number
+        // every time, so the same line can be shown twice. Without one, the editor keeps
+        // where you were in that file (UI-27, UI-30).
+        const jump = file.line ? { line: file.line, column: file.column || 1, at: ++_jumpCounter } : undefined
         const existing = state.tabs.find((t) => samePath(t.path, file.path))
         if (existing) {
-          // Update the line number even for existing tabs
-          const updatedTabs = state.tabs.map(t => 
-            t.id === existing.id ? { ...t, line: file.line || 1, highlightLines: file.highlightLines } : t
+          const updatedTabs = state.tabs.map(t =>
+            t.id === existing.id ? { ...t, ...(jump ? { jump } : {}), highlightLines: file.highlightLines } : t
           )
-          set({ tabs: updatedTabs, activeTabId: existing.id })
+          set({ tabs: updatedTabs, activeTabId: existing.id, ...showEditor(state) })
           return existing.id
         }
         const id = `tab_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
         const name = file.name || baseName(file.path)
+        const { line: _line, column: _column, ...rest } = file
         const tab = {
-          ...file, id, name, language: file.language || detectLanguage(name),
-          savedContent: file.content, isDirty: false, isPinned: false, line: file.line || 1,
+          ...rest, id, name, language: file.language || detectLanguage(name),
+          savedContent: file.content, isDirty: false, isPinned: false, jump,
         }
-        set({ tabs: [...state.tabs, tab], activeTabId: id })
+        set({ tabs: [...state.tabs, tab], activeTabId: id, ...showEditor(state) })
         if (file.content === undefined) get().loadTabContent(id)
         return id
       },
@@ -95,7 +123,7 @@ export const useStore = create(
       updateTab: (id, patch) =>
         set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),
 
-      setActiveTab: (id) => set({ activeTabId: id }),
+      setActiveTab: (id) => set((s) => ({ activeTabId: id, ...showEditor(s) })),
 
       closeTab: (id) => {
         const state = get()
@@ -179,7 +207,7 @@ export const useStore = create(
       },
 
       // MODERNIZE
-      batchModernizeState: null, // { depName, files: [{ path, originalCode, fixedCode, status: 'pending'|'modernizing'|'review'|'accepted'|'rejected'|'error' }], currentIndex: 0 }
+      batchModernizeState: null, // { depName, files: [{ path, originalCode, fixedCode, status: 'pending'|'modernizing'|'review'|'accepted'|'rejected'|'error'|'unchanged' }], currentIndex: 0 }
       
       setBatchModernizeState: (state) => set({ batchModernizeState: state }),
       setBatchModernizeFileStatus: (index, status, data = {}) => set((s) => {
@@ -225,7 +253,9 @@ export const useStore = create(
       
       outputLog: [],
       appendOutputLog: (type, msg) => set((s) => ({
-        outputLog: [...s.outputLog, { id: Date.now() + Math.random(), type, msg, time: new Date().toLocaleTimeString() }].slice(-500)
+        outputLog: [...s.outputLog, { id: Date.now() + Math.random(), type, msg, time: new Date().toLocaleTimeString() }].slice(-500),
+        // Zen mode hides the Output panel: show errors as a message instead, so a failed save is seen (UI-35)
+        ...(type === 'error' && s.zenMode ? { toast: { text: String(msg), type: 'error' } } : {}),
       })),
       clearOutputLog: () => set({ outputLog: [] }),
 
@@ -254,7 +284,7 @@ export const useStore = create(
       setVariables: (v) => set({ variables: v }),
 
       // GIT
-      gitStatus: { branch: 'main', files: [], ahead: 0, behind: 0 },
+      gitStatus: { branch: '', files: [], ahead: 0, behind: 0 }, // filled in for the open folder
       gitTask: null,
       gitPanelOpen: false,
       gitPanelTab: 'changes', // changes | history | branches
@@ -409,7 +439,7 @@ export const useStore = create(
         const serializableState = {
           // Only which files were open: their text is read from disk again when restored
           tabs: state.tabs.filter((t) => isAbsolutePath(t.path) && !t.virtual)
-            .map(({ id, path, name, language, line, isPinned }) => ({ id, path, name, language, line, isPinned })),
+            .map(({ id, path, name, language, isPinned }) => ({ id, path, name, language, isPinned })),
           activeTabId: state.activeTabId,
           rootPath: state.rootPath,
           sidebarWidth: state.sidebarWidth || 260,
@@ -434,6 +464,11 @@ export const useStore = create(
         if (!state) return { error: 'This session could not be read' }
         const { confirmUnsaved } = await import('./utils/fileActions.js')
         if (!(await confirmUnsaved(get().tabs))) return { cancelled: true }
+        // A session of another folder: start clean there, with terminals in that folder (UI-32)
+        if (state.rootPath && !samePath(state.rootPath, get().rootPath)) {
+          const { switchProject } = await import('./utils/workspaceActions.js')
+          await switchProject(state.rootPath)
+        }
 
         const restored = (state.tabs || []).map((t) => ({
           ...t,
@@ -475,7 +510,41 @@ export const useStore = create(
         set({ activeTabId: state.tabs[nextIndex].id })
       },
 
-      clearChat: () => set({ agentChanges: [], chatMessages: [], agentMessages: [], agentSteps: [], pendingConfirm: null, agentRunning: false }),
+      // Clear also stops what is still running, or its steps and answer would come back
+      clearChat: () => {
+        get().stopAI()
+        set({ agentChanges: [], chatMessages: [], agentMessages: [], agentSteps: [], pendingConfirm: null, agentRunning: false })
+      },
+
+      // CHAT REQUESTS from the editor and other panels. Kept here, not sent as DOM events,
+      // so a request made while the chat is closed is handled when it opens.
+      chatRequests: [], // { kind: 'add' | 'focus' | 'chat' | 'agent', text }
+      requestChat: (request) => {
+        set((s) => ({ chatRequests: [...s.chatRequests, request] }))
+        get().showChat(request.kind === 'agent')
+      },
+      takeChatRequests: () => {
+        const requests = get().chatRequests
+        if (requests.length) set({ chatRequests: [] })
+        return requests
+      },
+      showChat: (agent = false) => set((s) => ({
+        rightPanelOpen: true,
+        activeRightTab: 'chat',
+        zenMode: false,
+        // These views use the whole width and hide the chat
+        activeSidebarTab: FULL_WIDTH_VIEWS.includes(s.activeSidebarTab) ? 'files' : s.activeSidebarTab,
+        ...(agent ? { agentMode: 'agent' } : {}),
+      })),
+
+      // The chat answer being written; Interrupt and Clear stop it
+      chatAbort: null,
+      stopAI: () => {
+        const { chatAbort, agentRunning } = get()
+        chatAbort?.abort()
+        if (agentRunning) window.electron?.rag?.interrupt?.()
+        set({ chatAbort: null, agentRunning: false, pendingConfirm: null })
+      },
 
       // AGENT
       agentMode: 'chat',
@@ -501,7 +570,10 @@ export const useStore = create(
           return { agentMessages: [...s.agentMessages, { role: 'assistant', content: step.content, isAgentResult: true }] }
         }
         if (step.type === 'needs_confirm') {
-          return { pendingConfirm: step, agentSteps: [...s.agentSteps, step] }
+          // The agent waits for this answer: show it even when the chat was closed or hidden
+          const shown = { rightPanelOpen: true, activeRightTab: 'chat', zenMode: false, agentMode: 'agent',
+            activeSidebarTab: FULL_WIDTH_VIEWS.includes(s.activeSidebarTab) ? 'files' : s.activeSidebarTab }
+          return { ...shown, pendingConfirm: step, agentSteps: [...s.agentSteps, step] }
         }
         if (step.type === 'tool_result') {
           const newSteps = s.agentSteps.map(st => 

@@ -8,7 +8,7 @@ from fastapi import APIRouter
 router = APIRouter()
 
 @router.get("/temporal_file")
-async def get_temporal_file(file_path: str):
+def get_temporal_file(file_path: str):  # plain def: file reads run in a worker thread
     """Retrieve Temporal Lens profiling data for a file."""
     try:
         current_dir = os.path.dirname(os.path.abspath(file_path))

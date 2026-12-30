@@ -1,11 +1,13 @@
-import { useCallback, useState, useEffect } from 'react'
+import { useCallback, useMemo, useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { deletePath, moveTabs, reloadChangedTabs } from '../../utils/fileActions.js'
+import { deletePath, errorText, moveTabs, reportError } from '../../utils/fileActions.js'
 import { useStore } from '../../store.js'
 import { openLiveServer, openTerminal } from '../../utils/terminalActions.js'
 import { detectLanguage } from '../../utils/langDetect.js'
 import { openFolderAndResetTerminals } from '../../utils/workspaceActions.js'
 import { getFileIcon } from '../../utils/getFileIcon.jsx'
+import { gitFileMap } from '../../utils/gitDecorations.js'
+import { pathKey } from '../../utils/paths.js'
 import { Trash2, FolderOpen, Folder } from 'lucide-react'
 
 
@@ -91,11 +93,7 @@ function TreeRow({
   const isDir = node.type === 'dir'
   const isSelected = selectedNode && selectedNode.path === node.path
   
-  const nodePath = node.path.replace(/\\/g, '/')
-  const gitFile = gitFiles.find(f => {
-    const relPath = f.path.replace(/\\/g, '/')
-    return nodePath.endsWith(relPath)
-  })
+  const gitFile = gitFiles.get(pathKey(node.path)) // gitFiles: Map from gitFileMap()
   
   const gitColor = gitFile ? (gitFile.y === 'M' || gitFile.x === 'M' || gitFile.x === 'A' ? '#e2c522' : gitFile.x === '?' ? '#81b88b' : null) : null
 
@@ -330,8 +328,8 @@ function FileContextMenu({
       })
     } catch (err) {
       const store = useStore.getState();
-      store.appendOutputLog('error', `Compare failed: ${err.message}`);
-      store.setActiveSidebarTab('output');
+      store.appendOutputLog('error', `Compare failed: ${errorText(err)}`);
+      store.showOutputPanel();
     }
     onClose()
   }
@@ -487,6 +485,7 @@ export default function FileTree() {
   const setFileTree = useStore((s) => s.setFileTree)
   const openTab = useStore((s) => s.openTab)
   const gitStatus = useStore((s) => s.gitStatus)
+  const gitFileByPath = useMemo(() => gitFileMap(gitStatus, rootPath), [gitStatus, rootPath])
   const activeTabId = useStore((s) => s.activeTabId)
   const tabs = useStore((s) => s.tabs)
   
@@ -508,7 +507,10 @@ export default function FileTree() {
 
   const refreshTree = useCallback(async () => {
     if (!rootPath || !window.electron) return
-    setIsLoading(true)
+    // Placeholders only while there is no tree yet. Replacing a shown tree with them on
+    // every save made the Explorer jump to the top (UI-29).
+    const firstLoad = !useStore.getState().fileTree?.length
+    if (firstLoad) setIsLoading(true)
     try {
       let tree = await window.electron.fs.getTree(rootPath)
       // Normalize: if Rust returns a single root object, extract its children
@@ -530,26 +532,16 @@ export default function FileTree() {
     }
   }, [activeTabId, tabs])
 
-  // Listen for real-time filesystem changes
+  // Refresh the tree on file changes. App.jsx starts the watcher and keeps open tabs up to date.
   useEffect(() => {
     if (!window.electron?.fs?.onChanged || !rootPath) return
-    
-    // Tell the backend to start watching this directory
-    if (window.electron.fs.watchProject) {
-      window.electron.fs.watchProject(rootPath)
-    }
-
     let throttleTimeout = null
     const unsubscribe = window.electron.fs.onChanged(() => {
-      if (throttleTimeout) clearTimeout(throttleTimeout)
-      throttleTimeout = setTimeout(() => {
-        refreshTree()
-        reloadChangedTabs()
-      }, 500)
+      clearTimeout(throttleTimeout)
+      throttleTimeout = setTimeout(refreshTree, 500)
     })
-    
     return () => {
-      if (throttleTimeout) clearTimeout(throttleTimeout)
+      clearTimeout(throttleTimeout)
       unsubscribe()
     }
   }, [rootPath, refreshTree])
@@ -578,7 +570,8 @@ export default function FileTree() {
         const lang = detectLanguage(node.name)
         openTab({ path: node.path, name: node.name, language: lang, content })
       } catch (err) {
-        console.error('[FileTree] read error:', err)
+        // An image or another file the editor cannot show: say so instead of doing nothing (UI-33)
+        reportError(`${node.name} cannot be opened in the editor: ${errorText(err)}`)
       } finally {
         setLoadingFile(null)
       }
@@ -659,8 +652,8 @@ export default function FileTree() {
       await refreshTree()
     } catch (err) {
       const store = useStore.getState();
-      store.appendOutputLog('error', `Error creating ${inlineInput.type}: ${err.message}`);
-      store.setActiveSidebarTab('output');
+      store.appendOutputLog('error', `Could not create the ${inlineInput.type === 'dir' ? 'folder' : 'file'} "${inputValue.trim()}": ${errorText(err)}`);
+      store.showOutputPanel();
     } finally {
       setInlineInput(null)
       setInputValue('')
@@ -687,8 +680,8 @@ export default function FileTree() {
       await refreshTree()
     } catch (err) {
       const store = useStore.getState();
-      store.appendOutputLog('error', `Error renaming: ${err?.message || err}`);
-      store.setActiveSidebarTab('output');
+      store.appendOutputLog('error', `Could not rename ${renamingNode.name} to "${newName}": ${errorText(err)}`);
+      store.showOutputPanel();
     } finally {
       setRenamingNode(null)
       setInputValue('')
@@ -729,8 +722,8 @@ export default function FileTree() {
       }
     } catch (err) {
       const store = useStore.getState();
-      store.appendOutputLog('error', `Error deleting: ${err?.message || err}`);
-      store.setActiveSidebarTab('output');
+      store.appendOutputLog('error', `Could not delete ${confirmDeleteNode.name}: ${errorText(err)}`);
+      store.showOutputPanel();
     } finally {
       setConfirmDeleteNode(null)
     }
@@ -831,7 +824,7 @@ export default function FileTree() {
                   key={node.path}
                   node={node}
                   depth={0}
-                  gitFiles={gitStatus.files || []}
+                  gitFiles={gitFileByPath}
                   onFileClick={handleFileClick}
                   onContextMenu={handleContextMenu}
                   loadingFile={loadingFile}

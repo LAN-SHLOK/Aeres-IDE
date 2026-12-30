@@ -30,8 +30,13 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   </React.StrictMode>
 )
 
-// Dismiss splash screen after React mounts
+// Dismiss splash screen after React mounts. The animated splash in index.html waits
+// for its intro to finish before fading out; fall back to removing it directly.
 requestAnimationFrame(() => {
+  if (window.aeresSplash) {
+    window.aeresSplash.hide()
+    return
+  }
   const splash = document.getElementById('aeres-splash')
   if (splash) {
     splash.style.opacity = '0'

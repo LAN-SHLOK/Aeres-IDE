@@ -1,7 +1,9 @@
 """Who may talk to this backend: only the Aeres IDE window, never a web page."""
 
 import hmac
+import logging
 import os
+import re
 import secrets
 import sys
 
@@ -21,6 +23,42 @@ SESSION_TOKEN = os.environ.pop("AERES_SESSION_TOKEN", "")
 PREVIEW_KEY = secrets.token_urlsafe(24)
 
 PUBLIC_PATHS = {"/", "/api/health"}
+
+
+# Uvicorn logs the address of every WebSocket and request, and the desktop app keeps that output in a
+# log file. The session token (WebSockets) and the preview key (proxy links) travel in the address.
+_SECRET_IN_URL = re.compile(r"([?&](?:token|key)=)[^&\s\"']+", re.IGNORECASE)
+
+
+def redact(text: str) -> str:
+    return _SECRET_IN_URL.sub(r"\1***", text)
+
+
+class RedactSecrets(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            return True
+        cleaned = redact(message)
+        if cleaned != message:
+            record.msg, record.args = cleaned, None
+        return True
+
+
+_redactor = RedactSecrets()
+
+
+def install_log_redaction() -> None:
+    """On uvicorn's loggers and their handlers. Called again at startup, after uvicorn set up logging."""
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        logger = logging.getLogger(name)
+        for target in (logger, *logger.handlers):
+            if _redactor not in target.filters:
+                target.addFilter(_redactor)
+
+
+install_log_redaction()
 
 
 def origin_allowed(origin: str | None) -> bool:

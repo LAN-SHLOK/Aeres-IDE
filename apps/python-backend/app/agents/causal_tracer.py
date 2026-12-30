@@ -2,24 +2,13 @@ import subprocess, ast, json, re, sys, os, shutil
 from pathlib import Path
 from typing import List, Dict, Optional
 
+from app.core.safe_git import run_git_sync
+
 def git(args: List[str], cwd: str) -> str:
     try:
-        git_exe = shutil.which("git")
-        if not git_exe and sys.platform == 'win32':
-            for candidate in [
-                r"C:\Program Files\Git\cmd\git.exe",
-                r"C:\Program Files (x86)\Git\cmd\git.exe",
-                os.path.expanduser(r"~\AppData\Local\Programs\Git\cmd\git.exe"),
-            ]:
-                if os.path.isfile(candidate):
-                    git_exe = candidate
-                    break
-        if not git_exe:
-            git_exe = "git"
-            
-        use_shell = sys.platform == 'win32' and git_exe == "git"
-        result = subprocess.run([git_exe] + args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, shell=use_shell)
-        return result.stdout.strip()
+        # Read-only history: the project's own git programs are never needed, so they stay off
+        result = run_git_sync(args, cwd, trusted=False, timeout=60)
+        return result.stdout.decode("utf-8", errors="replace").strip()
     except Exception as e:
         print(f"[CausalTracer] Git error: {e}")
         return ""

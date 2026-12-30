@@ -6,12 +6,18 @@ from app.core.config import settings
 from app.rag_engine.ai_gateway import ai_complete
 from app.rag_engine.vector_db import query_relevant_fix
 from app.agents.project_context import find_project_context
+from app.core.project_files import project_files
+
+FILE_LIST_LIMIT = 200
 
 class CodebaseAgent:
     def __init__(self, root_path: str):
         self.root_path = root_path
 
-    async def answer_question(self, question: str, file_context: str = "", history: List[Dict] = None) -> str:
+    async def answer_question(self, question: str, file_context: str = "", history: List[Dict] = None,
+                              images: List[str] = None) -> str:
+        if images and not question.strip():
+            question = "What is in the attached image?"
         # Fast-path: Skip CPU-heavy RAG embedding generation for simple greetings or very short queries
         clean_q = question.strip().lower().rstrip("?.! ")
         greetings = {
@@ -21,10 +27,15 @@ class CodebaseAgent:
             "test"
         }
         
+        files = []
         if clean_q in greetings or len(clean_q) < 8:
             context = project = ""
         else:
             project = await asyncio.to_thread(find_project_context, question, self.root_path) if self.root_path else ""
+            # Which files exist: without this a general question ("scan my codebase") matched no
+            # file, and the AI answered that no project was loaded
+            if self.root_path and os.path.isdir(self.root_path):
+                files = await asyncio.to_thread(project_files, self.root_path, ("",), FILE_LIST_LIMIT)
             try:
                 # The first call loads a large model: answer without these notes rather than keep the user waiting
                 rag_results = await asyncio.wait_for(asyncio.to_thread(query_relevant_fix, question, n_results=3), 6)
@@ -34,6 +45,9 @@ class CodebaseAgent:
                 context = ""
         
         full_context = f"Global Documentation/Context:\n{context}\n\nMatching Project Files:\n{project}\n\nOpen File:\n{file_context}"
+        if files:
+            more = f" (the first {FILE_LIST_LIMIT})" if len(files) >= FILE_LIST_LIMIT else ""
+            full_context += f"\n\nFiles In The Open Project{more}:\n" + "\n".join(files)
         if history:
             earlier = "\n".join(f"{m.get('role', 'user')}: {str(m.get('content', ''))[:2000]}" for m in history[-6:])
             full_context += f"\n\nEarlier Messages In This Chat:\n{earlier}"
@@ -41,12 +55,15 @@ class CodebaseAgent:
         system_prompt = (
             "You are Aeres IDE's lead architect. You help developers understand and modify their codebase. "
             "Use the provided context to answer questions accurately. If you don't know, say so. "
+            "When the context lists the files of the open project, the project is loaded: work from that list "
+            "and the file parts you were given, and name files the developer could ask about next. "
             "Be technical, concise, and proactive."
         )
         
         user_prompt = f"Context:\n{full_context}\n\nQuestion: {question}"
         
-        return await ai_complete(system_prompt, user_prompt, max_tokens=4096)
+        # Images go to the vision model, as in Agent mode
+        return await ai_complete(system_prompt, user_prompt, max_tokens=4096, images=images or ())
 
     async def agent_edit(self, instruction: str, file_path: str, file_content: str) -> dict:
         """

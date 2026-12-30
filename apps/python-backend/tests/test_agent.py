@@ -93,3 +93,81 @@ def test_project_search_finds_the_right_file(tmp_path):
     (tmp_path / "node_modules" / "lib.js").write_text("calculate_invoice_total")
     found = find_project_context("How does calculate_invoice_total work?", str(tmp_path))
     assert "billing.py" in found and "other.py" not in found and "node_modules" not in found
+
+
+# AI-28: a program left running in the background must not make the agent wait forever.
+STARTER = """
+import subprocess, sys, pathlib
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"], stdout=sys.stdout, stderr=sys.stderr)
+pathlib.Path(sys.argv[1]).write_text(str(child.pid))
+print("server started")
+"""
+
+
+def _stop(pid_file):
+    import os, signal, subprocess
+    if pid_file.exists():
+        pid = int(pid_file.read_text())
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+        else:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def test_a_background_program_does_not_make_the_agent_hang(tmp_path):
+    import sys, time
+    from app.agents.agent_tools import run_command
+    (tmp_path / "starter.py").write_text(STARTER)
+    pid_file = tmp_path / "pid.txt"
+    started = time.monotonic()
+    try:
+        out = asyncio.run(asyncio.wait_for(
+            run_command(f'"{sys.executable}" starter.py pid.txt', str(tmp_path)), 15))
+    finally:
+        _stop(pid_file)
+    assert time.monotonic() - started < 8
+    assert "server started" in out and "[Exit code: 0]" in out
+    assert "still running in the background" in out
+
+
+def test_a_command_that_runs_too_long_is_stopped(tmp_path, monkeypatch):
+    import sys
+    from app.agents import agent_tools
+    monkeypatch.setattr(agent_tools, "COMMAND_TIMEOUT", 1)
+    out = asyncio.run(asyncio.wait_for(agent_tools.run_command(
+        f'"{sys.executable}" -c "import time; print(1, flush=True); time.sleep(30)"', str(tmp_path)), 15))
+    assert "stopped after 1 seconds" in out and "1" in out
+
+
+def test_long_output_keeps_its_end(tmp_path):
+    import sys
+    from app.agents.agent_tools import run_command
+    out = asyncio.run(run_command(
+        f'"{sys.executable}" -c "print(\'x\' * 100000); print(\'THE END\')"', str(tmp_path)))
+    assert "THE END" in out and len(out) < 4000
+
+
+# AI-34: text in any kind of text file is found; binary files are left out.
+@pytest.mark.parametrize("name", ["App.vue", "Card.svelte", "theme.scss", "util.h", "index.mjs", "Dockerfile", "page.astro"])
+def test_search_reads_every_text_file(tmp_path, name):
+    (tmp_path / name).write_text("const needle_value = 1\n")
+    assert name in agent_loop.execute_search_code({"query": "needle_value"}, str(tmp_path))
+
+
+def test_search_leaves_out_binary_files(tmp_path):
+    (tmp_path / "blob.dat").write_bytes(b"needle_value\0\0\0")
+    assert agent_loop.execute_search_code({"query": "needle_value"}, str(tmp_path)).startswith("No matches")
+
+
+# C5: gpt-oss writes tool names with a namespace, such as repo_browser.list_directory.
+@pytest.mark.parametrize("name", ["repo_browser.list_directory", "functions.list_directory"])
+def test_tool_names_with_a_namespace_are_understood(monkeypatch, tmp_path, name):
+    (tmp_path / "hello.txt").write_text("hi")
+    reply = call("list_directory", path=".")
+    reply.tool_calls[0].function.name = name
+    steps = run(monkeypatch, tmp_path, [reply, FINAL])
+    assert "hello.txt" in result_of(steps)
+    assert agent_loop.known_tool_name("repo_browser.not_a_tool") == "repo_browser.not_a_tool"

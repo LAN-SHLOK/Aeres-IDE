@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/LAN-SHLOK/Aeres-IDE/main/apps/desktop-client/src-tauri/icons/128x128.png" width="128" />
+  <img src="apps/desktop-client/src-tauri/icons/icon.png" width="128" height="128" alt="Aeres IDE logo: a glass cube with a glowing agent inside" />
   
   <h1>Aeres IDE</h1>
   <p><b>The Agentic Developer Workspace</b></p>

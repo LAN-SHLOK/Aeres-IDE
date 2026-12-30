@@ -10,13 +10,27 @@ from app.rag_engine.ai_client import create_chat
 import logging
 
 
+# Models that think before they answer. The thinking counts against max_tokens, so a short
+# limit (a commit message, a suggestion) is used up before any answer is written.
+_THINKING = re.compile(
+    r"gpt-oss|gpt-5(?!.*chat)|(^|/)o[134](-|$)|gemini-(2\.5|[3-9])|deepseek-(reasoner|r1)|qwq|qwen3|magistral|grok-(3-mini|4)",
+    re.IGNORECASE,
+)
+THINKING_ROOM = 2048
+
+
+def thinks(model: str) -> bool:
+    return bool(_THINKING.search(model or ""))
+
+
 def _reasoning_options(model: str, max_tokens: int, fast: bool) -> dict:
-    """gpt-oss models think before they answer. Keep short jobs quick and leave room for the answer."""
-    if "gpt-oss" not in model:
+    """Leave room for the thinking, and keep short jobs quick. A model that does not know
+    reasoning_effort refuses it once and create_chat leaves it out from then on."""
+    if not thinks(model):
         return {"max_tokens": max_tokens}
     if fast:
-        return {"max_tokens": max_tokens + 1024, "reasoning_effort": "low"}
-    return {"max_tokens": max_tokens}
+        return {"max_tokens": max_tokens + THINKING_ROOM, "reasoning_effort": "low"}
+    return {"max_tokens": max_tokens if max_tokens >= 4096 else max_tokens + THINKING_ROOM}
 
 
 async def generate_modernize_rule(prompt: str) -> str:
@@ -99,6 +113,16 @@ async def stream_chat(system: str, user: str, max_tokens: int = 8192) -> AsyncGe
 
 
 
+def with_images(text: str, images: Sequence[str] = ()):
+    """Message content: plain text, or text and pictures in the OpenAI format."""
+    if not images:
+        return text
+    return [{"type": "text", "text": text}] + [
+        {"type": "image_url", "image_url": {"url": img if img.startswith("data:") else f"data:image/jpeg;base64,{img}"}}
+        for img in images
+    ]
+
+
 async def ai_complete(
     system: str,
     user: str,
@@ -108,14 +132,17 @@ async def ai_complete(
     model: Optional[str] = None,
     intelligence_level: str = "complex",
     max_waits: int = 2,
+    images: Sequence[str] = (),
 ) -> str:
     provider = current_provider()
+    if images:
+        intelligence_level = "vision"
     selected_model = model or {"fast": provider.fast_model, "vision": provider.vision_model}.get(intelligence_level, provider.model)
     kwargs = dict(
         model=selected_model,
         messages=[
             {"role": "system", "content": system},
-            {"role": "user", "content": user},
+            {"role": "user", "content": with_images(user, images)},
         ],
         temperature=temperature,
         **_reasoning_options(selected_model, max_tokens, intelligence_level == "fast"),
@@ -123,8 +150,12 @@ async def ai_complete(
     if stop is not None:
         kwargs["stop"] = stop
     resp = await create_chat(kwargs, max_waits=max_waits)
-    msg = resp.choices[0].message
-    return (msg.content or "") if msg else ""
+    choice = resp.choices[0]
+    if not (choice.message and choice.message.content) and choice.finish_reason == "length":
+        # A thinking model we do not know by name used all tokens to think: once more with room
+        roomier = {**kwargs, "max_tokens": kwargs["max_tokens"] + 2 * THINKING_ROOM}
+        choice = (await create_chat(roomier, max_waits=max_waits)).choices[0]
+    return (choice.message.content or "") if choice.message else ""
 
 
 async def ai_tool_complete(

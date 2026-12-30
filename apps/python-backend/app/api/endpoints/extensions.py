@@ -115,6 +115,12 @@ async def uninstall_extension(body: dict):
             
     return {"success": True}
 
+
+def _inside(path: str, folder: str) -> bool:
+    """path is folder itself or somewhere below it (both already real paths)."""
+    path, folder = os.path.normcase(path), os.path.normcase(folder)
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
 @router.post("/load_local")
 async def load_local_extension(body: dict):
     """Copies a local extension directory into the workspace extensions directory."""
@@ -144,10 +150,19 @@ async def load_local_extension(body: dict):
     # Loading an extension from where it is already installed must not delete it
     if os.path.exists(target_dir) and os.path.samefile(source_dir, target_dir):
         return {"success": True, "id": ext_id}
+    source_real, ext_real, target_real = (os.path.realpath(p) for p in (source_dir, ext_dir, target_dir))
+    if _inside(source_real, target_real):
+        raise HTTPException(status_code=400, detail="This folder is inside the installed copy of the extension.")
+
+    def leave_out_installed(folder, names):
+        # Loading from the open folder: the extensions folder is inside it, and copying it as
+        # well copied the folder into itself again and again (FEAT-18)
+        return [n for n in names if _inside(os.path.realpath(os.path.join(folder, n)), ext_real)]
+
     try:
         if os.path.exists(target_dir):
             shutil.rmtree(target_dir)
-        shutil.copytree(source_dir, target_dir)
+        shutil.copytree(source_dir, target_dir, ignore=leave_out_installed)
         return {"success": True, "id": ext_id}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

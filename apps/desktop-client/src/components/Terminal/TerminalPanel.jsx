@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { useStore } from '../../store.js'
+import { terminalKeyAction } from '../../utils/terminalKeys.js'
 
 export default function TerminalPanel({ terminalId, isActive }) {
   const containerRef = useRef(null)
@@ -67,21 +68,15 @@ export default function TerminalPanel({ terminalId, isActive }) {
     const e = window.electron
     if (!e) return
 
-    // Handle Ctrl+C: copy if text selected, otherwise send SIGINT to pty
+    // Ctrl+C copies when text is selected (otherwise it stops the program). Ctrl+V is left to the
+    // browser's paste event, which xterm turns into one paste (see terminalKeys.js).
     xterm.attachCustomKeyEventHandler((event) => {
-      if (event.ctrlKey && event.type === 'keydown' && event.key === 'c' && xterm.hasSelection()) {
+      const action = terminalKeyAction(event, xterm.hasSelection())
+      if (action === 'copy') {
         navigator.clipboard.writeText(xterm.getSelection())
         xterm.clearSelection()
-        return false
       }
-      // Ctrl+V paste from clipboard
-      if (event.ctrlKey && event.type === 'keydown' && event.key === 'v') {
-        navigator.clipboard.readText().then((text) => {
-          if (text) e.terminal.write(terminalId, text)
-        })
-        return false
-      }
-      return true
+      return action === 'default'
     })
 
     // Forward xterm input → pty

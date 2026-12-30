@@ -60,10 +60,24 @@ def fingerprint(root: str) -> str:
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 
+def _read_text(path: str) -> str:
+    """A manifest as text, whatever Windows saved it as. `pip freeze > requirements.txt` in
+    Windows PowerShell 5 writes UTF-16, which read as UTF-8 gave no packages at all (FEAT-17)."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    sample = raw[:200]
+    if len(sample) >= 4 and sample[1::2].count(0) > len(sample) // 4:  # UTF-16 without its mark
+        return raw.decode("utf-16-le", errors="replace")
+    if len(sample) >= 4 and sample[0::2].count(0) > len(sample) // 4:
+        return raw.decode("utf-16-be", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
+
+
 def _read_json(path) -> dict:
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            data = json.load(f)
+        data = json.loads(_read_text(path))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -355,8 +369,7 @@ async def scan_single_pypi(client, requirement: Requirement, dist, folder: str, 
 def _read_toml(path) -> dict:
     import tomllib
     try:
-        with open(path, "rb") as f:
-            return tomllib.load(f)
+        return tomllib.loads(_read_text(path))
     except (OSError, ValueError):
         return {}
 
@@ -426,8 +439,7 @@ async def scan_single_cargo(client, name: str, spec: str, folder: str, root: str
 def read_go_mod(path: str) -> Dict[str, str]:
     """{module: version} that the project asks for itself, without the ones other modules need."""
     try:
-        with open(path, encoding="utf-8-sig", errors="replace") as f:
-            text = f.read()
+        text = _read_text(path)
     except OSError:
         return {}
     blocks = re.findall(r"^require\s*\(([^)]*)\)", text, re.M) + re.findall(r"^require\s+([^(\n]+)$", text, re.M)
@@ -465,8 +477,7 @@ def read_requirements(path: str, seen: Optional[set] = None) -> List[Requirement
         return []
     seen.add(path)
     try:
-        with open(path, encoding="utf-8-sig", errors="replace") as f:
-            text = f.read().replace("\\\n", " ")
+        text = _read_text(path).replace("\\\n", " ")
     except OSError:
         return []
     found = []
@@ -486,8 +497,7 @@ def read_requirements(path: str, seen: Optional[set] = None) -> List[Requirement
 def _read_pyproject(path: str) -> List[Requirement]:
     import tomllib
     try:
-        with open(path, "rb") as f:
-            project = tomllib.load(f).get("project", {})
+        project = tomllib.loads(_read_text(path)).get("project", {})
         return [Requirement(r) for r in project.get("dependencies", [])]
     except (OSError, ValueError, AttributeError, TypeError):
         return []

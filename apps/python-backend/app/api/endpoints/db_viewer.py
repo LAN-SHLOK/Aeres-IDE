@@ -1,11 +1,15 @@
 """
 Database Viewer API — Allows the IDE frontend to introspect local SQLite databases.
+The endpoints are plain functions: FastAPI runs them in worker threads, so a long query
+does not stop the rest of the backend.
 """
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+import math
 import sqlite3
 import os
+import time
 from urllib.parse import quote
 
 router = APIRouter()
@@ -26,9 +30,48 @@ def _name(table: str) -> str:
     return '"' + table.replace('"', '""') + '"'
 
 
+QUERY_SECONDS = 10  # a slow query is stopped instead of blocking the backend (FEAT-16)
+
+
+def _value(v):
+    """Pictures and other binary values cannot be sent as text, nor can infinite numbers (FEAT-19)."""
+    if isinstance(v, bytes):
+        return f"<{len(v)} bytes>"
+    if isinstance(v, float) and not math.isfinite(v):
+        return "NaN" if math.isnan(v) else ("Infinity" if v > 0 else "-Infinity")
+    return v
+
+
 def _row(values) -> dict:
-    """Pictures and other binary values cannot be sent as text."""
-    return {k: f"<{len(v)} bytes>" if isinstance(v, bytes) else v for k, v in values}
+    return {k: _value(v) for k, v in values}
+
+
+def _unique(names: list[str]) -> list[str]:
+    """SELECT a.id, b.id gives two columns named id; the second one would replace the first (FEAT-19)."""
+    used: set[str] = set()
+    out = []
+    for name in names:
+        candidate, n = name, 1
+        while candidate in used:
+            n += 1
+            candidate = f"{name} ({n})"
+        used.add(candidate)
+        out.append(candidate)
+    return out
+
+
+def _stop_after(conn: sqlite3.Connection) -> None:
+    deadline = time.monotonic() + QUERY_SECONDS
+    # Called every few thousand steps of SQLite; a true result interrupts the query
+    conn.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
+
+
+def _sql_error(exc: sqlite3.DatabaseError) -> HTTPException:
+    if "interrupted" in str(exc):
+        # Not 408: browsers silently resend a request that gets 408 on a reused
+        # connection, which would run the slow query again and again.
+        return HTTPException(status_code=400, detail=f"The query took longer than {QUERY_SECONDS} seconds and was stopped.")
+    return HTTPException(status_code=400, detail=str(exc))
 
 
 def _connect(path: str) -> sqlite3.Connection:
@@ -41,13 +84,14 @@ def _connect(path: str) -> sqlite3.Connection:
         address = quote(os.path.abspath(path).replace("\\", "/"), safe="/:")
         conn = sqlite3.connect(f"file://{'' if address.startswith('/') else '/'}{address}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
+        _stop_after(conn)
         return conn
     except sqlite3.DatabaseError as exc:
         raise HTTPException(status_code=400, detail=f"Cannot open database: {exc}")
 
 
 @router.post("/info")
-async def db_info(req: DbInfoRequest):
+def db_info(req: DbInfoRequest):
     """Return every table name and its row count inside the given SQLite file."""
     conn = _connect(req.path)
     try:
@@ -72,13 +116,13 @@ async def db_info(req: DbInfoRequest):
 
         return {"tables": tables, "views": views, "path": req.path}
     except sqlite3.DatabaseError as exc:
-        raise HTTPException(status_code=400, detail=f"Cannot read this database: {exc}")
+        raise _sql_error(exc)
     finally:
         conn.close()
 
 
 @router.post("/table")
-async def db_table(req: DbTableRequest):
+def db_table(req: DbTableRequest):
     """Return schema + rows for a single table (paginated)."""
     conn = _connect(req.path)
     try:
@@ -120,13 +164,13 @@ async def db_table(req: DbTableRequest):
             "offset": safe_offset,
         }
     except sqlite3.DatabaseError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise _sql_error(exc)
     finally:
         conn.close()
 
 
 @router.post("/query")
-async def db_query(req: DbTableRequest):
+def db_query(req: DbTableRequest):
     """Run a raw read-only SQL query (SELECT only)."""
     sql = req.table.strip()
     if not sql.upper().startswith(("SELECT", "WITH")):  # the file is opened read-only as well
@@ -136,10 +180,10 @@ async def db_query(req: DbTableRequest):
     try:
         cursor = conn.cursor()
         cursor.execute(sql)
-        col_names = [desc[0] for desc in cursor.description] if cursor.description else []
-        rows = [_row(zip(col_names, row)) for row in cursor.fetchmany(min(req.limit, 1000))]
+        col_names = _unique([desc[0] for desc in cursor.description]) if cursor.description else []
+        rows = [_row(zip(col_names, row)) for row in cursor.fetchmany(min(max(1, req.limit), 1000))]
         return {"columns": col_names, "rows": rows, "total": len(rows)}
     except sqlite3.DatabaseError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise _sql_error(exc)
     finally:
         conn.close()

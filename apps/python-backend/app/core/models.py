@@ -84,6 +84,7 @@ class RagQueryRequest(BaseModel):
     context: str = ""
     root_path: Optional[str] = None
     history: list[dict] = []
+    images: list[str] = []  # data: URLs or bare base64
 
 
 class GenerateRequest(BaseModel):

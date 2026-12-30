@@ -60,7 +60,8 @@ def test_recorded_calls_become_passing_tests(tmp_path):
 
     for name in ("add", "divide", "change"):
         (tmp_path / f"test_{name}.py").write_text(generate_snapshot_tests(str(program), name))
-    test = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+    # -B: no .pyc files. "a + b" -> "b + a" keeps the size, and in the same second Python would reuse the old one
+    test = [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
     passed = subprocess.run(test, cwd=tmp_path, capture_output=True, text=True)
     assert "5 passed" in passed.stdout, passed.stdout
     # The tests must notice when the code changes

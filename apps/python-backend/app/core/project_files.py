@@ -4,17 +4,16 @@ import os
 import subprocess
 from typing import Iterable, List
 
+from app.core.safe_git import run_git_sync
+
 SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__", ".next", "dist", "build", "target", ".aeres"}
 
 
 def _all_files(root_path: str) -> Iterable[str]:
     try:
         # Git also leaves out everything in .gitignore
-        result = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            cwd=root_path, capture_output=True, timeout=20, stdin=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
+        result = run_git_sync(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root_path,
+                              trusted=False, timeout=20)
         if result.returncode == 0 and result.stdout:
             yield from dict.fromkeys(result.stdout.decode("utf-8", errors="replace").split("\0"))
             return

@@ -3,7 +3,7 @@ import { useStore } from '../../store.js'
 import { openTerminal } from '../../utils/terminalActions.js'
 import { detectFileCommand, detectProjectCommand, detectTestCommand, detectDebugCommand, getTestFileName, getTestFrameworkName } from '../../utils/projectRunner.js'
 import { detectLanguage } from '../../utils/langDetect.js'
-import { debugCommand, evaluateExpression, onDebugOutput, startDebugging, stopDebugging } from '../../utils/dapClient.js'
+import { debugCommand, evaluateExpression, sendProgramInput, onDebugOutput, startDebugging, stopDebugging } from '../../utils/dapClient.js'
 import { Bug, Lightbulb, Globe, FlaskConical, Play, Square, Loader, Terminal } from 'lucide-react'
 
 export default function DebugPanel() {
@@ -214,25 +214,30 @@ export default function DebugPanel() {
           </div>
         )}
 
-        {/* Evaluate expression input when debug session active */}
+        {/* While paused: evaluate an expression. While running: type input for the program (RUN-30) */}
         {isDebugging && (
           <div className="sticky bottom-0 left-0 right-0 bg-aeres-bg/90 backdrop-blur border-t border-white/5 p-1 mt-4">
             <input
               type="text"
-              placeholder="> Evaluate expression..."
+              placeholder={debugState === 'paused' ? '> Evaluate expression...' : '> Type input for the program and press Enter...'}
               className="w-full bg-transparent border-none outline-none text-[11px] text-aeres-violet placeholder:text-aeres-muted"
               onKeyDown={async (e) => {
-                if (e.key === 'Enter') {
-                  const cmd = e.target.value.trim()
-                  if (!cmd) return
-                  setOutput(v => [...v, { type: 'system', text: `> ${cmd}` }])
-                  e.target.value = ''
-                  try {
-                    const result = await evaluateExpression(cmd)
-                    setOutput(v => [...v, { type: 'stdout', text: result }])
-                  } catch (err) {
-                    setOutput(v => [...v, { type: 'stderr', text: `Error: ${err.message}` }])
-                  }
+                if (e.key !== 'Enter') return
+                const text = e.target.value
+                e.target.value = ''
+                if (useStore.getState().debugState !== 'paused') {
+                  setOutput(v => [...v, { type: 'system', text: `< ${text}` }])
+                  try { sendProgramInput(text) } catch (err) { setOutput(v => [...v, { type: 'stderr', text: `Error: ${err.message}` }]) }
+                  return
+                }
+                const cmd = text.trim()
+                if (!cmd) return
+                setOutput(v => [...v, { type: 'system', text: `> ${cmd}` }])
+                try {
+                  const result = await evaluateExpression(cmd)
+                  setOutput(v => [...v, { type: 'stdout', text: result }])
+                } catch (err) {
+                  setOutput(v => [...v, { type: 'stderr', text: `Error: ${err.message}` }])
                 }
               }}
             />

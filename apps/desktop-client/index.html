@@ -5,38 +5,210 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Aeres IDE</title>
     <style>
-      /* Instant splash to prevent white screen flash */
+      /* Animated splash: shown instantly (no white flash) and kept until the app has
+         mounted AND the intro has played. main.jsx calls window.aeresSplash.hide(). */
       html, body { margin: 0; padding: 0; background: #09090e; overflow: hidden; }
       #aeres-splash {
         position: fixed; inset: 0; z-index: 99999;
-        display: flex; flex-direction: column;
-        align-items: center; justify-content: center;
-        background: #09090e;
-        transition: opacity 0.4s ease;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: radial-gradient(ellipse at 50% 42%, #24104a 0%, #0d0718 48%, #09090e 100%);
+        font-family: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        transition: opacity 0.45s ease;
       }
-      #aeres-splash .logo {
-        font-family: system-ui, -apple-system, sans-serif;
-        font-size: 28px; font-weight: 800; color: #fffdf9;
-        letter-spacing: -0.02em;
+      #aeres-splash.is-hidden { opacity: 0; pointer-events: none; }
+
+      .as-cube { display: block; width: 132px; height: 148px; overflow: visible;
+        animation: as-cube-in 0.7s cubic-bezier(.2,.8,.2,1) both, as-float 4s ease-in-out 1.6s infinite; }
+      .as-edges { stroke-dasharray: 1; stroke-dashoffset: 1; animation: as-draw 0.8s ease-out 0.15s forwards; }
+      .as-faces, .as-graph { animation: as-fade 0.5s ease-out 0.35s both; }
+      .as-pulse { transform-box: fill-box; transform-origin: center; animation: as-pulse 1.8s ease-in-out 1.6s infinite; }
+
+      .as-word { margin: 30px 0 0; font-size: 64px; font-weight: 600; letter-spacing: -0.04em; line-height: 1;
+        color: #ffffff; white-space: nowrap; animation: as-rise 0.5s ease-out 0.55s both; }
+      .as-ae { transition: color 0.5s ease; }
+      .as-ide { display: inline-block; margin-left: 0.32em; transition: margin-left 0.5s cubic-bezier(.6,0,.2,1); }
+      .as-bl { display: inline-block; width: 0; height: 0; }
+      #aeres-splash.is-joined .as-ide { margin-left: 0; }
+      #aeres-splash.is-joined .as-ae { color: #a78bfa; }
+      #aeres-splash.is-measuring * { transition: none !important; }
+
+      .as-tag { margin: 16px 0 0; font-size: 15px; color: #c4b5fd; letter-spacing: 0.01em; opacity: 0; transition: opacity 0.5s ease 0.1s; }
+      .as-bar { margin-top: 28px; width: 160px; height: 2px; border-radius: 2px; overflow: hidden;
+        background: rgba(196, 181, 253, 0.15); opacity: 0; transition: opacity 0.4s ease 0.3s; }
+      .as-bar::after { content: ""; display: block; width: 40%; height: 100%;
+        background: linear-gradient(90deg, transparent, #f472b6, transparent); animation: as-slide 1.2s ease-in-out infinite; }
+      #aeres-splash.is-landed .as-tag, #aeres-splash.is-landed .as-bar { opacity: 1; }
+
+      .as-orb { position: fixed; left: 0; top: 0; width: 11px; height: 11px; border-radius: 50%; opacity: 0; pointer-events: none;
+        background: radial-gradient(circle at 35% 35%, #ffffff 0%, #fbcfe8 40%, #ec4899 100%);
+        box-shadow: 0 0 6px #f472b6, 0 0 18px rgba(244, 114, 182, 0.75); }
+
+      @keyframes as-cube-in { from { opacity: 0; transform: scale(0.82) translateY(10px); } to { opacity: 1; transform: none; } }
+      @keyframes as-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+      @keyframes as-draw { to { stroke-dashoffset: 0; } }
+      @keyframes as-fade { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes as-pulse { 0%, 100% { opacity: 0.75; transform: scale(1); } 50% { opacity: 1; transform: scale(1.18); } }
+      @keyframes as-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+      @keyframes as-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+      @media (prefers-reduced-motion: reduce) {
+        #aeres-splash *, #aeres-splash *::after { animation: none !important; transition: none !important; }
+        .as-edges { stroke-dashoffset: 0; }
       }
-      #aeres-splash .logo span { color: #c084fc; }
-      #aeres-splash .spinner {
-        margin-top: 24px; width: 28px; height: 28px;
-        border: 3px solid #1e293b; border-top-color: #c084fc;
-        border-radius: 50%;
-        animation: aeres-spin 0.8s linear infinite;
-      }
-      @keyframes aeres-spin { to { transform: rotate(360deg); } }
     </style>
   </head>
   <body>
-    <div id="aeres-splash">
-      <img src="./logo.png" alt="Aeres IDE" style="width: 80px; height: 80px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); margin-bottom: 20px;" />
-      <div class="logo">Aeres <span>IDE</span></div>
-      <div class="spinner"></div>
+    <div id="aeres-splash" role="status" aria-label="Aeres IDE is loading">
+      <svg class="as-cube" viewBox="200 150 624 700" aria-hidden="true">
+        <defs>
+          <filter id="as-b80" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="80" /></filter>
+          <filter id="as-b24" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="24" /></filter>
+          <linearGradient id="as-top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.62" /><stop offset="1" stop-color="#DDD6FE" stop-opacity="0.22" /></linearGradient>
+          <linearGradient id="as-left" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C4B5FD" stop-opacity="0.5" /><stop offset="1" stop-color="#7C3AED" stop-opacity="0.28" /></linearGradient>
+          <linearGradient id="as-right" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8B5CF6" stop-opacity="0.38" /><stop offset="1" stop-color="#2E1065" stop-opacity="0.62" /></linearGradient>
+        </defs>
+        <circle cx="512" cy="540" r="230" fill="#C084FC" opacity="0.7" filter="url(#as-b80)" />
+        <g class="as-graph">
+          <path d="M390 450 L512 540 L640 440 M512 330 L512 540 L410 650 M512 540 L620 660 M390 450 L512 330 L640 440 M410 650 L620 660" fill="none" stroke="#FBCFE8" stroke-opacity="0.85" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+          <circle cx="390" cy="450" r="19" fill="#FFFFFF" /><circle cx="640" cy="440" r="19" fill="#FFFFFF" /><circle cx="512" cy="330" r="19" fill="#FFFFFF" /><circle cx="410" cy="650" r="19" fill="#FFFFFF" /><circle cx="620" cy="660" r="19" fill="#FFFFFF" />
+        </g>
+        <circle class="as-pulse" cx="512" cy="540" r="110" fill="#F472B6" opacity="0.9" filter="url(#as-b24)" />
+        <circle class="as-agent" cx="512" cy="540" r="38" fill="#FFFFFF" />
+        <g class="as-faces">
+          <path d="M268 350 L512 490 L512 780 L268 640 Z" fill="url(#as-left)" />
+          <path d="M512 490 L756 350 L756 640 L512 780 Z" fill="url(#as-right)" />
+          <path d="M512 210 L756 350 L512 490 L268 350 Z" fill="url(#as-top)" />
+        </g>
+        <path class="as-edges" pathLength="1" d="M512 210 L756 350 L756 640 L512 780 L268 640 L268 350 Z M268 350 L512 490 L756 350 M512 490 L512 780" fill="none" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" />
+      </svg>
+      <p class="as-word" aria-hidden="true"><span class="as-ae">ae</span>res<span class="as-ide"><span class="as-i">&#305;</span><span class="as-bl"></span>de</span></p>
+      <p class="as-tag">Intelligence that resides in your code.</p>
+      <div class="as-bar"></div>
+      <span class="as-orb" aria-hidden="true"></span>
     </div>
+    <script>
+      // Splash choreography: "aeres ide" closes into "ae·reside" and the agent flies from the
+      // cube to become the dot on the i. The dot's position is measured, not guessed, so it
+      // lands correctly whatever system font renders the word.
+      (function () {
+        var root = document.getElementById('aeres-splash');
+        if (!root) return;
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var start = performance.now();
+        var INTRO_MS = reduce ? 0 : 2000;
+        var ready = false, gone = false;
+        var orb = root.querySelector('.as-orb');
+        var agent = root.querySelector('.as-agent');
+        var iEl = root.querySelector('.as-i');
+        var baseline = root.querySelector('.as-bl');
+        var word = root.querySelector('.as-word');
+
+        // Snap to the joined layout without transitions, measure the dot, then snap back,
+        // so the flight ends exactly where the i will be (the word is centred, so the i
+        // moves by only part of the closing gap).
+        function finalDot() {
+          root.classList.add('is-measuring', 'is-joined');
+          var p = dotTarget();
+          root.classList.remove('is-joined');
+          void word.offsetWidth;
+          root.classList.remove('is-measuring');
+          void word.offsetWidth;
+          return p;
+        }
+        // Where the dot of an "i" really is in this font: draw "i" and the dotless "\u0131" on a
+        // canvas and keep the pixels only the "i" has. Measured once, relative to the pen
+        // position and the baseline, so it fits whatever font renders the word.
+        var dot = null;
+        function measureDot(font, fs) {
+          try {
+            var size = Math.ceil(fs * 2), ox = Math.round(fs * 0.5), oy = Math.round(fs * 1.5);
+            var c = document.createElement('canvas');
+            c.width = c.height = size;
+            var g = c.getContext('2d');
+            g.font = font; g.textBaseline = 'alphabetic'; g.fillStyle = '#000';
+            g.fillText('i', ox, oy);
+            var withDot = g.getImageData(0, 0, size, size).data;
+            g.clearRect(0, 0, size, size);
+            g.fillText('\u0131', ox, oy);
+            var without = g.getImageData(0, 0, size, size).data;
+            var minX = size, minY = size, maxX = -1, maxY = -1;
+            for (var y = 0; y < size; y++) for (var x = 0; x < size; x++) {
+              var k = (y * size + x) * 4 + 3;
+              if (withDot[k] > 100 && without[k] < 30) {
+                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                if (y < minY) minY = y; if (y > maxY) maxY = y;
+              }
+            }
+            if (maxX < 0) return null;
+            return { dx: (minX + maxX + 1) / 2 - ox, up: oy - (minY + maxY + 1) / 2, size: Math.max(maxX - minX, maxY - minY) + 1 };
+          } catch (e) { return null; }
+        }
+        function dotTarget() {
+          var cs = getComputedStyle(word);
+          var fs = parseFloat(cs.fontSize);
+          if (!dot) dot = measureDot(cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily, fs) ||
+            { dx: null, up: fs * 0.66, size: fs * 0.13 };  // no canvas: typical sans-serif values
+          var r = iEl.getBoundingClientRect();
+          var b = baseline.getBoundingClientRect().bottom;  // empty inline-block sits on the baseline
+          var x = dot.dx === null ? r.left + r.width / 2 : r.left + dot.dx;
+          // The glowing orb is a little larger than the printed dot
+          return { x: x, y: b - dot.up, size: Math.max(dot.size * 1.25, fs * 0.12) };
+        }
+        function place(p) {
+          orb.style.width = orb.style.height = p.size + 'px';
+          orb.style.transform = 'translate(' + (p.x - p.size / 2) + 'px,' + (p.y - p.size / 2) + 'px)';
+          orb.style.opacity = '1';
+        }
+        function land() {
+          root.classList.add('is-landed');
+          (function follow() {
+            if (gone) return;
+            place(dotTarget());
+            requestAnimationFrame(follow);
+          })();
+        }
+
+        function join() {
+          if (gone) return;
+          var end = finalDot();  // where the dot will be once the gap has closed
+          root.classList.add('is-joined');
+          if (reduce || !orb.animate) { place(end); land(); return; }
+          var c = agent.getBoundingClientRect();
+          var sx = c.left + c.width / 2, sy = c.top + c.height / 2, h = end.size / 2;
+          var mx = (sx + end.x) / 2 + 60, my = (sy + end.y) / 2;
+          orb.style.width = orb.style.height = end.size + 'px';
+          var flight = orb.animate([
+            { transform: 'translate(' + (sx - h) + 'px,' + (sy - h) + 'px) scale(2.4)', opacity: 0 },
+            { transform: 'translate(' + (mx - h) + 'px,' + (my - h) + 'px) scale(1.4)', opacity: 1, offset: 0.45 },
+            { transform: 'translate(' + (end.x - h) + 'px,' + (end.y - h) + 'px) scale(1)', opacity: 1 }
+          ], { duration: 650, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' });
+          flight.onfinish = function () {
+            place(end);
+            flight.cancel();
+            orb.animate([
+              { boxShadow: '0 0 6px #f472b6, 0 0 40px 10px rgba(244,114,182,0.9)' },
+              { boxShadow: '0 0 6px #f472b6, 0 0 18px rgba(244,114,182,0.75)' }
+            ], { duration: 500 });
+            land();
+          };
+        }
+        setTimeout(join, reduce ? 0 : 1050);
+
+        function finish() {
+          if (gone || !ready) return;
+          var wait = Math.max(0, INTRO_MS - (performance.now() - start));
+          setTimeout(function () {
+            if (gone) return;
+            gone = true;
+            root.classList.add('is-hidden');
+            setTimeout(function () { if (root.parentNode) root.parentNode.removeChild(root); }, 500);
+          }, wait);
+        }
+        // Called by main.jsx once React has mounted.
+        window.aeresSplash = { hide: function () { ready = true; finish(); } };
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
-

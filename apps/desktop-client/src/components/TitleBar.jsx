@@ -1,6 +1,7 @@
 import { useStore } from '../store.js'
 
-export default function TitleBar() {
+/** minimal: only moving and the window buttons, for the screens before the IDE opens (UI-26) */
+export default function TitleBar({ minimal = false }) {
   const theme = useStore((s) => s.theme)
   const authStatus = useStore((s) => s.authStatus)
   const isCutie = theme?.startsWith('cutie')
@@ -57,6 +58,9 @@ export default function TitleBar() {
       
       {/* Center: Sleek Command Palette Search */}
       <div data-tauri-drag-region className="flex-1 flex justify-center px-4">
+        {minimal ? (
+          <span data-tauri-drag-region className={`text-xs font-bold tracking-wide ${isCutie ? 'text-black/70' : 'text-slate-500'}`}>Aeres IDE</span>
+        ) : (
         <div 
           className={`w-full max-w-[450px] px-3 py-1 flex items-center gap-2 group transition-all cursor-pointer ${
             isCutie 
@@ -76,6 +80,7 @@ export default function TitleBar() {
              <span className={`px-1.5 py-0.5 rounded border text-[11px] ${isCutie ? 'border-black bg-[#ffb3c1]/30 text-black' : 'border-slate-700 bg-slate-800'}`}>P</span>
           </div>
         </div>
+        )}
       </div>
       
       {/* Right: New Window button + Window Controls */}
@@ -83,7 +88,7 @@ export default function TitleBar() {
         className="flex items-center h-full pr-2 gap-1"
       >
         {/* User Profile & Logout */}
-        {authStatus?.authenticated && (
+        {!minimal && authStatus?.authenticated && (
           <div className={`flex items-center gap-2 px-2 py-1 mx-1 rounded ${isCutie ? 'bg-[#ffb3c1]/20 border border-[#ffb3c1]/50' : 'bg-slate-800/50 border border-slate-700/50'}`}>
             <div className={`flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold ${isCutie ? 'bg-white text-black' : 'bg-slate-700 text-white'}`}>
               {(authStatus.email || 'U')[0].toUpperCase()}
@@ -116,7 +121,7 @@ export default function TitleBar() {
         )}
 
         {/* New Window button — always visible for easy multi-project access */}
-        <button
+        {!minimal && <button
           onClick={handleNewWindow}
           title="New Window (Ctrl+Shift+N)"
           className={`w-8 h-8 flex items-center justify-center rounded transition-colors ${
@@ -129,7 +134,7 @@ export default function TitleBar() {
             <rect x="3" y="3" width="13" height="13" rx="1"/>
             <path d="M8 21h13a1 1 0 0 0 1-1V8"/>
           </svg>
-        </button>
+        </button>}
 
         {!window.electron?.isMac && (
           <>
